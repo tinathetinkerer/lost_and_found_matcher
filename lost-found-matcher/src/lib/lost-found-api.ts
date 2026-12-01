@@ -1,0 +1,240 @@
+/**
+ * Lost and Found Matcher API Client
+ * TypeScript client for the Python backend API
+ */
+
+const API_BASE_URL = import.meta.env["VITE_API_URL"] || "http://localhost:5000";
+
+export interface FoundItem {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url?: string;
+  found_date: string;
+  status: string;
+  created_at: string;
+  ai_analysis?: {
+    success: boolean;
+    analysis: {
+      item_type: string;
+      color: string;
+      brand: string;
+      distinctive_features: string[];
+      condition: string;
+      material: string;
+      size_estimate: string;
+      confidence: number;
+    };
+    model_used: string;
+    note?: string;
+  };
+}
+
+export interface LostItem {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url?: string;
+  lost_date: string;
+  status: string;
+  created_at: string;
+  ai_analysis?: {
+    success: boolean;
+    analysis: {
+      extracted_keywords: string[];
+      item_type: string;
+      unique_identifiers: string[];
+      color: string;
+      brand: string;
+      location_hint: string;
+      confidence: number;
+    };
+    model_used: string;
+    note?: string;
+  };
+}
+
+export interface MatchResult {
+  found_item: FoundItem;
+  lost_item: LostItem;
+  match_score: number;
+  match_reason: string;
+  key_similarities: string[];
+  key_differences: string[];
+  confidence: number;
+}
+
+export interface ApiResponse<T> {
+  data?: T;
+  error?: string;
+  message?: string;
+}
+
+// ==================== FOUND ITEMS ====================
+
+export async function getFoundItems(params?: {
+  location?: string;
+  category?: string;
+  status?: string;
+}): Promise<FoundItem[]> {
+  const url = new URL(`${API_BASE_URL}/api/found-items`);
+  if (params) {
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) url.searchParams.append(key, value);
+    });
+  }
+
+  const response = await fetch(url.toString());
+  const data = await response.json();
+  return data.items || [];
+}
+
+export async function createFoundItem(data: {
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url?: string | undefined;
+  found_date?: string | undefined;
+  status?: string | undefined;
+}): Promise<FoundItem> {
+  const response = await fetch(`${API_BASE_URL}/api/found-items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Failed to create found item");
+  }
+  return result.item;
+}
+
+export async function getFoundItemById(id: string): Promise<FoundItem> {
+  const response = await fetch(`${API_BASE_URL}/api/found-items/${id}`);
+  const data = await response.json();
+  return data.item;
+}
+
+export async function analyzeFoundItem(id: string): Promise<FoundItem> {
+  const response = await fetch(`${API_BASE_URL}/api/found-items/${id}/analyze`, {
+    method: "POST",
+  });
+  const data = await response.json();
+  return data.item;
+}
+
+// ==================== LOST ITEMS ====================
+
+export async function getLostItems(params?: {
+  location?: string;
+  category?: string;
+  status?: string;
+}): Promise<LostItem[]> {
+  const url = new URL(`${API_BASE_URL}/api/lost-items`);
+  if (params) {
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) url.searchParams.append(key, value);
+    });
+  }
+
+  const response = await fetch(url.toString());
+  const data = await response.json();
+  return data.items || [];
+}
+
+export async function createLostItem(data: {
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url?: string | undefined;
+  lost_date?: string | undefined;
+  status?: string | undefined;
+}): Promise<LostItem> {
+  const response = await fetch(`${API_BASE_URL}/api/lost-items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Failed to create lost item");
+  }
+  return result.item;
+}
+
+export async function getLostItemById(id: string): Promise<LostItem> {
+  const response = await fetch(`${API_BASE_URL}/api/lost-items/${id}`);
+  const data = await response.json();
+  return data.item;
+}
+
+export async function analyzeLostItem(id: string): Promise<LostItem> {
+  const response = await fetch(`${API_BASE_URL}/api/lost-items/${id}/analyze`, {
+    method: "POST",
+  });
+  const data = await response.json();
+  return data.item;
+}
+
+// ==================== MATCHING ====================
+
+export async function findMatches(lostItemId: string, foundItemId?: string): Promise<MatchResult[]> {
+  const response = await fetch(`${API_BASE_URL}/api/match`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lost_item_id: lostItemId, found_item_id: foundItemId }),
+  });
+
+  const data = await response.json();
+  return data.matches || [];
+}
+
+export async function findAllMatches(lostItemId: string): Promise<MatchResult[]> {
+  const response = await fetch(`${API_BASE_URL}/api/match/all`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lost_item_id: lostItemId }),
+  });
+
+  const data = await response.json();
+  return data.matches || [];
+}
+
+// ==================== STATUS ====================
+
+export async function updateItemStatus(itemId: string, status: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/items/${itemId}/status`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to update item status");
+  }
+}
+
+// ==================== UTILITIES ====================
+
+export async function getCategories(): Promise<string[]> {
+  const response = await fetch(`${API_BASE_URL}/api/categories`);
+  const data = await response.json();
+  return data.categories || [];
+}
+
+export async function checkHealth(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/health`);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
