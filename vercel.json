@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frontend": {
+      "root": "lost-found-matcher",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist",
+      "framework": "tanstack-start",
+      "env": {
+        "VITE_API_URL": ""
+      }
+    },
+    "backend": {
+      "root": "lost-found-matcher/backend",
+      "buildCommand": "pip install -r requirements.txt",
+      "runtime": "python:3.11",
+      "framework": "flask",
+      "env": {
+        "SAIA_API_KEY": "@saia_api_key"
+      }
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    }
+  ]
+}
