@@ -20,7 +20,7 @@ from ai_analyzer import (
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item
 )
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder="../dist", static_url_path="")
 CORS(app)
 
 # Category options
