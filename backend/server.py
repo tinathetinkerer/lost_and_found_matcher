@@ -20,7 +20,7 @@ from ai_analyzer import (
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item
 )
 
-app = Flask(__name__, static_folder="../dist", static_url_path="")
+app = Flask(__name__)
 CORS(app)
 
 # Category options
@@ -29,6 +29,15 @@ CATEGORIES = [
     "Bags/Backpacks", "Jewelry", "Documents", "Other"
 ]
 
+
+@app.route("/", methods=["GET"])
+def root():
+    """Root endpoint."""
+    return jsonify({
+        "service": "Lost and Found Matcher API",
+        "status": "running",
+        "version": "1.0.0"
+    })
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
