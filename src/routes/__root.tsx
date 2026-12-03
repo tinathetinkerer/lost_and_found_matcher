@@ -7,7 +7,7 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
@@ -24,7 +24,7 @@ function NotFoundComponent() {
         <div className="mt-6">
           <Link
             to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-all duration-150 hover:bg-primary/90"
           >
             Go home
           </Link>
@@ -53,16 +53,16 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-all duration-150 hover:bg-primary/90"
           >
             Try again
           </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-all duration-150 hover:bg-accent"
           >
             Go home
-          </a>
+          </Link>
         </div>
       </div>
     </div>
@@ -74,23 +74,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Emberfield — notes that pull you back in" },
+      { title: "Foundly - Reunite lost items with their owners" },
       {
         name: "description",
-        content:
-          "A visual note wall that keeps the spark of each idea alive, with keyword constellations and daily returns.",
+        content: "An AI-powered lost and found matcher that helps reunite lost items with their owners",
       },
-      { property: "og:title", content: "Emberfield" },
+      { property: "og:title", content: "Foundly - Reunite lost items" },
       {
         property: "og:description",
-        content: "Notes that pull you back in.",
+        content: "Report lost items and find matches with AI-powered image analysis.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "theme-color", content: "#0c0f17" },
+      { name: "theme-color", content: "#E07A5F" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "Emberfield" },
+      { name: "apple-mobile-web-app-title", content: "Foundly" },
     ],
     links: [
       {
@@ -101,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Karla:wght@300;400;500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap",
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "manifest", href: "/manifest.webmanifest" },
@@ -137,25 +136,5 @@ function RootComponent() {
       <Outlet />
       <Toaster position="top-center" />
     </QueryClientProvider>
-  );
-}
-
-// Add lost and found routes to the route tree
-export function LostFoundLink() {
-  return (
-    <div className="flex gap-4">
-      <Link
-        to="/found"
-        className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
-      >
-        Report Found Item
-      </Link>
-      <Link
-        to="/lost"
-        className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
-      >
-        Report Lost Item
-      </Link>
-    </div>
   );
 }

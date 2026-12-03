@@ -1,33 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellRing } from "lucide-react";
-import { NavBar } from "@/components/NavBar";
-import { SparkCard } from "@/components/SparkCard";
-import { SparkDetail } from "@/components/SparkDetail";
+import { useState, useEffect } from "react";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import {
-  allTags,
-  daysSince,
-  markRemindedToday,
-  pickDailySpark,
-  shouldRemindToday,
-  useSparks,
-  type Spark,
-} from "@/lib/sparks";
+import { MapPin, Camera, CheckCircle, Search, MapPinIcon } from "lucide-react";
+import { NavBar } from "@/components/NavBar";
+import { useLostItems, useFoundItems, useMatchFoundItems } from "@/hooks";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Emberfield — notes that pull you back in" },
+      { title: "Foundly - Reunite lost items with their owners" },
       {
         name: "description",
-        content:
-          "A note wall of quotes, images and links that keeps the spark of each idea alive, with daily nudges to return and expand.",
+        content: "An AI-powered lost and found matcher that helps reunite lost items with their owners",
       },
-      { property: "og:title", content: "Emberfield — notes that pull you back in" },
+      { property: "og:title", content: "Foundly - Reunite lost items" },
       {
         property: "og:description",
-        content: "Keep the spark of every idea alive with a visual note wall and daily returns.",
+        content: "Report lost items and find matches with AI-powered image analysis.",
       },
     ],
   }),
@@ -35,366 +25,171 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const { sparks, ready, visit } = useSparks();
-  const [active, setActive] = useState<Spark | null>(null);
-  const [filter, setFilter] = useState<string>("");
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(
-    "unsupported",
-  );
-
-  const daily = useMemo(() => pickDailySpark(sparks), [sparks]);
-  const tags = useMemo(() => allTags(sparks), [sparks]);
-  const visible = useMemo(
-    () => (filter ? sparks.filter((s) => s.tags.includes(filter)) : sparks),
-    [sparks, filter],
-  );
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setPermission(Notification.permission);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!ready || !daily) return;
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    if (Notification.permission !== "granted" || !shouldRemindToday()) return;
-    new Notification("Return to this spark", {
-      body: `${daily.title} — ${daily.tags.map((t) => `#${t}`).join(" ")}`,
-    });
-    markRemindedToday();
-  }, [ready, daily]);
-
-  const askPermission = async () => {
-    if (!("Notification" in window)) return;
-    const p = await Notification.requestPermission();
-    setPermission(p);
-  };
-
-  // Idea runway: auto-scroll the sparks horizontally, pause on hover/focus.
-  const runwayRef = useRef<HTMLDivElement | null>(null);
-  const hoverCardRef = useRef(false);
-  const [isHovering, setIsHovering] = useState(false);
-
-  // Floating clouds around today's return
-  const todayRef = useRef<HTMLDivElement | null>(null);
-  const [clouds, setClouds] = useState<
-    { id: string; left: number; top: number; shape: string; spark: Spark }[]
-  >([]);
-  const dragRef = useRef<{
-    id: string | null;
-    startX: number;
-    startY: number;
-    initLeftPx: number;
-    initTopPx: number;
-    areaRect?: DOMRect;
-  }>({ id: null, startX: 0, startY: 0, initLeftPx: 0, initTopPx: 0 });
-
-  // Prepare initial cloud positions, avoiding overlap with today's return
-  useEffect(() => {
-    if (!daily) return;
-    const items = visible.filter((s) => s.id !== daily.id).slice(0, 8);
-    // small delay to ensure layout measured
-    const init = () => {
-      const showcase = todayRef.current?.closest('.today-showcase') as HTMLElement | null;
-      const areaRect = showcase ? showcase.getBoundingClientRect() : document.body.getBoundingClientRect();
-      const todayRect = todayRef.current ? todayRef.current.getBoundingClientRect() : null;
-      const maxAttempts = 40;
-      const generated: typeof clouds = [];
-      const shapes = ['circle', 'triangle', 'square', 'hexagon', 'heart'];
-      const itemW = Math.min(160, Math.max(80, areaRect.width * 0.18));
-      const itemH = Math.min(120, Math.max(64, areaRect.height * 0.18));
-
-      function intersectsToday(x: number, y: number) {
-        if (!todayRect) return false;
-        const itemRect = { left: x, top: y, right: x + itemW, bottom: y + itemH };
-        return !(itemRect.right < todayRect.left || itemRect.left > todayRect.right || itemRect.bottom < todayRect.top || itemRect.top > todayRect.bottom);
-      }
-
-      items.forEach((s, i) => {
-        let attempts = 0;
-        let leftPx = 0;
-        let topPx = 0;
-        do {
-          leftPx = areaRect.left + Math.random() * (areaRect.width - itemW);
-          topPx = areaRect.top + Math.random() * (areaRect.height - itemH);
-          attempts++;
-        } while (intersectsToday(leftPx, topPx) && attempts < maxAttempts);
-
-        // convert to percent relative to area
-        const left = ((leftPx - areaRect.left) / areaRect.width) * 100;
-        const top = ((topPx - areaRect.top) / areaRect.height) * 100;
-        generated.push({ id: s.id, left, top, shape: shapes[i % shapes.length], spark: s });
-      });
-
-      setClouds(generated);
-    };
-
-    // wait for layout
-    setTimeout(init, 30);
-  }, [daily, visible]);
-
-  // Drag handlers
-  const startDrag = (e: React.MouseEvent, id: string) => {
-    e.preventDefault();
-    const areaEl = todayRef.current?.closest('.today-showcase') as HTMLElement | null;
-    const areaRect = areaEl ? areaEl.getBoundingClientRect() : document.body.getBoundingClientRect();
-    const cloud = clouds.find((c) => c.id === id);
-    if (!cloud) return;
-    const initLeftPx = (cloud.left / 100) * areaRect.width + areaRect.left;
-    const initTopPx = (cloud.top / 100) * areaRect.height + areaRect.top;
-    dragRef.current = { id, startX: e.clientX, startY: e.clientY, initLeftPx, initTopPx, areaRect };
-
-    const onMove = (ev: MouseEvent) => {
-      if (!dragRef.current.id) return;
-      const dx = ev.clientX - dragRef.current.startX;
-      const dy = ev.clientY - dragRef.current.startY;
-      const newLeftPx = dragRef.current.initLeftPx + dx;
-      const newTopPx = dragRef.current.initTopPx + dy;
-      const ar = dragRef.current.areaRect!;
-      const left = ((newLeftPx - ar.left) / ar.width) * 100;
-      const top = ((newTopPx - ar.top) / ar.height) * 100;
-      setClouds((prev) => prev.map((c) => (c.id === id ? { ...c, left: Math.max(0, Math.min(100, left)), top: Math.max(0, Math.min(100, top)) } : c)));
-    };
-
-    const onUp = () => {
-      dragRef.current.id = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const startTouchDrag = (e: React.TouchEvent, id: string) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    const areaEl = todayRef.current?.closest('.today-showcase') as HTMLElement | null;
-    const areaRect = areaEl ? areaEl.getBoundingClientRect() : document.body.getBoundingClientRect();
-    const cloud = clouds.find((c) => c.id === id);
-    if (!cloud) return;
-    const initLeftPx = (cloud.left / 100) * areaRect.width + areaRect.left;
-    const initTopPx = (cloud.top / 100) * areaRect.height + areaRect.top;
-    dragRef.current = { id, startX: touch.clientX, startY: touch.clientY, initLeftPx, initTopPx, areaRect };
-
-    const onMove = (ev: TouchEvent) => {
-      const t = ev.touches[0];
-      if (!t || !dragRef.current.id) return;
-      const dx = t.clientX - dragRef.current.startX;
-      const dy = t.clientY - dragRef.current.startY;
-      const newLeftPx = dragRef.current.initLeftPx + dx;
-      const newTopPx = dragRef.current.initTopPx + dy;
-      const ar = dragRef.current.areaRect!;
-      const left = ((newLeftPx - ar.left) / ar.width) * 100;
-      const top = ((newTopPx - ar.top) / ar.height) * 100;
-      setClouds((prev) => prev.map((c) => (c.id === id ? { ...c, left: Math.max(0, Math.min(100, left)), top: Math.max(0, Math.min(100, top)) } : c)));
-    };
-
-    const onEnd = () => {
-      dragRef.current.id = null;
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('touchend', onEnd);
-    };
-
-    window.addEventListener('touchmove', onMove, { passive: false });
-    window.addEventListener('touchend', onEnd);
-  };
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!runwayRef.current) return;
-    // respect reduced motion
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    const el = runwayRef.current;
-    let rafId = 0;
-    let last = performance.now();
-    const baseSpeed = 60; // px per second (increased)
-
-    function step(now: number) {
-      const dt = now - last;
-      last = now;
-      if (!isHovering) {
-        // slow down when hovering a single card
-        const speed = hoverCardRef.current ? baseSpeed * 0.25 : baseSpeed;
-        el.scrollLeft += (speed * dt) / 1000;
-        // when we've scrolled halfway (we duplicate content), wrap back
-        if (el.scrollLeft >= el.scrollWidth / 2) {
-          el.scrollLeft -= el.scrollWidth / 2;
-        }
-      }
-      rafId = requestAnimationFrame(step);
-    }
-
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [isHovering, visible]);
+  const { lostItems } = useLostItems();
+  const { foundItems } = useFoundItems();
+  const { matches } = useMatchFoundItems();
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen bg-background">
       <NavBar />
 
-      {/* TOP: today's return showcase + floating clouds */}
-      <section className="mx-auto max-w-6xl px-6 pt-8">
-        {daily && (
-          <div className="relative py-8">
-            <div className="today-showcase mx-auto max-w-4xl relative z-10 p-8">
-              <div ref={todayRef} className="today-return p-8">
-                <p className="text-[0.68rem] tracking-[0.2em] uppercase text-accent">
-                  Today's return
-                </p>
-                <h2 className="font-display mt-3 text-3xl leading-snug sm:text-4xl">{daily.title}</h2>
-                <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground/80">
-                  {daily.body}
-                </p>
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <Button
-                    onClick={() => {
-                      visit(daily.id);
-                      setActive(daily);
-                    }}
-                  >
-                    Expand this spark
-                  </Button>
-                  <span className="text-xs text-muted-foreground">
-                    untouched for {daysSince(daily.lastVisitedAt ?? daily.createdAt)} days
-                  </span>
-                </div>
+      {/* Hero Section */}
+      <section className="pt-32 pb-20 bg-background">
+        <div className="mx-auto max-w-4xl px-6 text-center">
+          <h1 className="text-5xl sm:text-7xl font-semibold tracking-tight mb-6">
+            Reunite lost items
+            <br className="hidden sm:block" />
+            <span className="text-[#E07A5F]">with their owners</span>
+          </h1>
+          <p className="text-lg sm:text-xl text-[#71717A] mb-8 max-w-2xl mx-auto">
+            An AI-powered platform that matches lost and found items using image recognition
+            and smart algorithms.
+          </p>
+
+          <div className="flex flex-wrap justify-center gap-4 mb-12">
+            <Link to="/lost">
+              <Button className="bg-[#E07A5F] hover:bg-[#C8634B] text-white px-6 py-3 rounded-lg font-medium transition-all duration-150">
+                <MapPin className="mr-2 h-4 w-4" />
+                Report a Lost Item
+              </Button>
+            </Link>
+            <Link to="/found">
+              <Button className="bg-[#F5F0EB] hover:bg-[#EFE9E4] text-[#18181B] px-6 py-3 rounded-lg font-medium transition-all duration-150 border border-[#E4E4E7]">
+                <Camera className="mr-2 h-4 w-4" />
+                Report a Found Item
+              </Button>
+            </Link>
+          </div>
+
+          {/* Quick Stats */}
+          <div className="grid grid-cols-3 gap-8 max-w-2xl mx-auto pt-8">
+            <div className="space-y-2">
+              <div className="text-3xl font-bold text-[#18181B]">{lostItems.length}</div>
+              <div className="text-sm text-[#71717A]">Lost Items</div>
+            </div>
+            <div className="space-y-2">
+              <div className="text-3xl font-bold text-[#18181B]">{foundItems.length}</div>
+              <div className="text-sm text-[#71717A]">Found Items</div>
+            </div>
+            <div className="space-y-2">
+              <div className="text-3xl font-bold text-[#18181B]">{matches.length}</div>
+              <div className="text-sm text-[#71717A]">Matches</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* How It Works */}
+      <section className="py-20 bg-[#F5F0EB]">
+        <div className="mx-auto max-w-6xl px-6">
+          <h2 className="text-3xl font-semibold text-center mb-16">How it works</h2>
+
+          <div className="grid md:grid-cols-3 gap-6">
+            <div className="bg-white p-8 rounded-xl shadow-sm hover:shadow-md transition-shadow duration-200">
+              <div className="h-12 w-12 rounded-xl bg-[#E07A5F]/10 flex items-center justify-center mb-6">
+                <MapPin className="h-6 w-6 text-[#E07A5F]" />
               </div>
+              <h3 className="text-xl font-semibold mb-3">Report Lost Item</h3>
+              <p className="text-[#71717A]">
+                Describe your lost item and upload a photo. Our AI will analyze the details
+                to help find matches.
+              </p>
             </div>
 
-            {/* floating clouds area around the today's return (positions avoid overlap) */}
-            <div className="floating-clouds" style={{ pointerEvents: 'auto' }}>
-              {clouds.map((c, i) => {
-                const s = c.spark;
-                const shape = c.shape;
-                return (
-                  <div
-                    key={s.id}
-                    className="floating-item"
-                    style={{ left: `${c.left}%`, top: `${c.top}%`, animationDelay: `${(i % 5) * 0.6}s` }}
-                    onMouseDown={(e) => startDrag(e, s.id)}
-                    onTouchStart={(e) => startTouchDrag(e, s.id)}
-                  >
-                    <div
-                      className={`floating-shape ${shape} rounded-lg shadow-sm`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => { visit(s.id); setActive(s); }}
-                    >
-                      {/* render svg shapes same as before */}
-                      {shape === "circle" && (
-                        <svg viewBox="0 0 100 100" className="shape-svg" preserveAspectRatio="none" aria-hidden>
-                          <circle cx="50" cy="50" r="48" />
-                        </svg>
-                      )}
-                      {shape === "triangle" && (
-                        <svg viewBox="0 0 100 86.6" className="shape-svg" preserveAspectRatio="none" aria-hidden>
-                          <polygon points="50,0 100,86.6 0,86.6" />
-                        </svg>
-                      )}
-                      {shape === "square" && (
-                        <svg viewBox="0 0 100 100" className="shape-svg" preserveAspectRatio="none" aria-hidden>
-                          <rect x="6" y="6" width="88" height="88" rx="14" ry="14" />
-                        </svg>
-                      )}
-                      {shape === "hexagon" && (
-                        <svg viewBox="0 0 100 86.6" className="shape-svg" preserveAspectRatio="none" aria-hidden>
-                          <polygon points="25,0 75,0 100,43.3 75,86.6 25,86.6 0,43.3" />
-                        </svg>
-                      )}
-                      {shape === "heart" && (
-                        <svg viewBox="0 0 100 90" className="shape-svg" preserveAspectRatio="none" aria-hidden>
-                          <path d="M50 78s-26-16-40-30C-4 30 18 6 38 18c6 4 12 10 12 10s6-6 12-10C82 6 106 30 90 48 76 62 50 78 50 78z" />
-                        </svg>
-                      )}
+            <div className="bg-white p-8 rounded-xl shadow-sm hover:shadow-md transition-shadow duration-200">
+              <div className="h-12 w-12 rounded-xl bg-[#E07A5F]/10 flex items-center justify-center mb-6">
+                <Camera className="h-6 w-6 text-[#E07A5F]" />
+              </div>
+              <h3 className="text-xl font-semibold mb-3">Report Found Item</h3>
+              <p className="text-[#71717A]">
+                Upload a photo of a found item and describe its details. We'll match it
+                with reported lost items.
+              </p>
+            </div>
 
-                      <div className="shape-labels">
-                        {s.tags.slice(0, 2).map((t) => (
-                          <span key={t} className="tag-chip">#{t}</span>
-                        ))}
-                      </div>
+            <div className="bg-white p-8 rounded-xl shadow-sm hover:shadow-md transition-shadow duration-200">
+              <div className="h-12 w-12 rounded-xl bg-[#E07A5F]/10 flex items-center justify-center mb-6">
+                <CheckCircle className="h-6 w-6 text-[#E07A5F]" />
+              </div>
+              <h3 className="text-xl font-semibold mb-3">Get Notified</h3>
+              <p className="text-[#71717A]">
+                Receive instant notifications when potential matches are found. Connect
+                with owners or find your items quickly.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Featured Matches */}
+      {matches.length > 0 && (
+        <section className="py-20">
+          <div className="mx-auto max-w-6xl px-6">
+            <h2 className="text-3xl font-semibold mb-12">Recent Matches</h2>
+
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {matches.slice(0, 6).map((match, i) => (
+                <div key={i} className="bg-white p-6 rounded-xl shadow-sm hover:shadow-md transition-all duration-200">
+                  <div className="flex items-start justify-between mb-4">
+                    <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">Excellent Match</span>
+                  </div>
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="h-16 w-16 rounded-lg overflow-hidden bg-[#F5F0EB]">
+                      <img
+                        src={match.matchedImage}
+                        alt="Matched item"
+                        className="h-full w-full object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = "none";
+                          e.currentTarget.parentElement.innerHTML = '\''<div class="h-full w-full flex items-center justify-center text-3xl">??</div>'\'';
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <h3 className="font-medium">{match.matchedTitle}</h3>
+                      <p className="text-sm text-[#71717A]">{match.location}</p>
                     </div>
                   </div>
-                );
-              })}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="text-[#71717A]">{match.itemType}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="text-[#71717A]">{match.matchedLocation}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-        )}
-      </section>
-
-      {/* Move hero and filters below so sparks appear first */}
-      <section className="mx-auto max-w-6xl px-6 pt-6">
-        <p className="text-xs tracking-[0.3em] uppercase text-ember">{sparks.length} sparks still glowing</p>
-        <h1 className="font-display mt-4 max-w-3xl text-4xl leading-[1.05] sm:text-6xl">
-          Ideas don't die. They just stop being {" "}
-          <span className="text-ember-gradient">looked at</span>.
-        </h1>
-
-        <section className="mt-6">
-          <div className="flex flex-wrap items-center gap-2">
-          {tags.map(([t, count]) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setFilter(t === filter ? "" : t)}
-              className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                filter === t
-                  ? "border-ember/60 bg-ember/15 text-ember"
-                  : "border-border text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              #{t} <span className="opacity-60">{count}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-8">
-          {/* Idea runway: horizontal auto-scrolling list that pauses on hover */}
-          <div
-            className="idea-runway-wrapper overflow-hidden"
-            // keyboard-accessible pause: hover/focus will pause scrolling
-          >
-            <div
-              ref={(el) => (runwayRef.current = el)}
-              className="idea-runway flex items-stretch gap-6 overflow-x-auto no-scrollbar py-2"
-              onFocus={() => setIsHovering(true)}
-              onBlur={() => setIsHovering(false)}
-              tabIndex={0}
-            >
-              {([...visible, ...visible]).map((s, i) => (
-                              <div
-                                key={`${s.id}-${i}`}
-                                className="min-w-[12rem] h-[16rem] flex-shrink-0"
-                                onMouseEnter={() => (hoverCardRef.current = true)}
-                                onMouseLeave={() => (hoverCardRef.current = false)}
-                                onFocus={() => (hoverCardRef.current = true)}
-                                onBlur={() => (hoverCardRef.current = false)}
-                              >
-                                <SparkCard
-                                  spark={s}
-                                  index={i}
-                                  onOpen={(sp) => {
-                                    visit(sp.id);
-                                    setActive(sp);
-                                  }}
-                                />
-                              </div>
-                            ))}
-            </div>
-          </div>
-        </div>
         </section>
+      )}
 
-        {ready && sparks.length === 0 && (
-          <p className="py-24 text-center text-sm text-muted-foreground">
-            No sparks yet — add your first from the bar above.
-          </p>
-        )}
-      </section>
-
-      <SparkDetail spark={active} onClose={() => setActive(null)} onOpen={(sp) => { visit(sp.id); setActive(sp); }} />
+      {/* Empty State */}
+      {matches.length === 0 && (
+        <section className="py-20">
+          <div className="mx-auto max-w-3xl px-6 text-center">
+            <div className="h-20 w-20 rounded-full bg-[#F5F0EB] flex items-center justify-center mx-auto mb-6">
+              <Search className="h-10 w-10 text-[#71717A]" />
+            </div>
+            <h2 className="text-2xl font-semibold mb-4">No matches yet</h2>
+            <p className="text-[#71717A] mb-8 max-w-md mx-auto">
+              Be the first to report a lost or found item. Our AI will help match them
+              automatically.
+            </p>
+            <div className="flex gap-4 justify-center">
+              <Link to="/lost">
+                <Button className="bg-[#E07A5F] hover:bg-[#C8634B] text-white px-6 py-3 rounded-lg font-medium transition-all duration-150">Report Lost Item</Button>
+              </Link>
+              <Link to="/found">
+                <Button className="bg-[#F5F0EB] hover:bg-[#EFE9E4] text-[#18181B] px-6 py-3 rounded-lg font-medium transition-all duration-150 border border-[#E4E4E7]">Report Found Item</Button>
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
+
+export default Home;
