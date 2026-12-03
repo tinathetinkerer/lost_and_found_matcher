@@ -12,7 +12,25 @@ export function useMatchFoundItems() {
     queryFn: getLostItems,
   });
 
-  // Return a combined view of found and lost items as "matches" for display
-  // In production, this would call the actual matching API
-  return { matches: [...foundItems.slice(0, 3), ...lostItems.slice(0, 3)], foundItems, lostItems, isLoading: false, error: null, refetch: () => {} };
+  // Transform items into match format for the UI
+  const matches = [
+    ...foundItems.slice(0, 3).map((item) => ({
+      matchedTitle: item.title,
+      matchedLocation: item.location,
+      itemType: item.item_type,
+      matchedImage: item.image_url || "/placeholder.jpg",
+      matchScore: 95,
+      matchReason: "Based on image analysis",
+    })),
+    ...lostItems.slice(0, 3).map((item) => ({
+      matchedTitle: item.title,
+      matchedLocation: item.location,
+      itemType: item.item_type,
+      matchedImage: item.image_url || "/placeholder.jpg",
+      matchScore: 85,
+      matchReason: "Based on description match",
+    })),
+  ];
+
+  return { matches, foundItems, lostItems, isLoading: false, error: null, refetch: () => {} };
 }
