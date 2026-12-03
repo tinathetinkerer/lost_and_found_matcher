@@ -1,0 +1,16 @@
+# Backend service configuration for Render
+services:
+  - type: web
+    name: lost-and-found-matcher
+    env: python
+    region: ohio
+    plan: free
+    buildCommand: cd backend && pip install -r requirements.txt
+    startCommand: cd backend && python server.py
+    envVars:
+      - key: PORT
+        value: 5000
+      - key: FLASK_DEBUG
+        value: false
+      - key: SAIA_API_KEY
+        sync: false
