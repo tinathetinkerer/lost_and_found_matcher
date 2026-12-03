@@ -141,13 +141,13 @@ function Home() {
                         className="h-full w-full object-cover"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = "none";
-                          e.currentTarget.parentElement.innerHTML = '\''<div class="h-full w-full flex items-center justify-center text-3xl">??</div>'\'';
+                          e.currentTarget.parentElement.innerHTML = '<div class="h-full w-full flex items-center justify-center text-3xl">📷</div>';
                         }}
                       />
                     </div>
                     <div>
                       <h3 className="font-medium">{match.matchedTitle}</h3>
-                      <p className="text-sm text-[#71717A]">{match.location}</p>
+                      <p className="text-sm text-[#71717A]">{match.matchedLocation}</p>
                     </div>
                   </div>
                   <div className="space-y-2">
