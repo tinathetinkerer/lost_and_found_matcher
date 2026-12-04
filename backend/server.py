@@ -20,7 +20,11 @@ from ai_analyzer import (
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item
 )
 
-app = Flask(__name__, static_folder=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dist"), static_url_path="")
+# Build the absolute path to dist folder relative to this file's location
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC_DIR = os.path.join(BASE_DIR, "dist")
+
+app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="")
 CORS(app)
 
 # Category options
@@ -29,15 +33,6 @@ CATEGORIES = [
     "Bags/Backpacks", "Jewelry", "Documents", "Other"
 ]
 
-
-@app.route("/", methods=["GET"])
-def root():
-    """Root endpoint."""
-    return jsonify({
-        "service": "Lost and Found Matcher API",
-        "status": "running",
-        "version": "1.0.0"
-    })
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
@@ -382,16 +377,21 @@ def update_item_status_route(item_id):
 
 # ==================== STATIC FILES ====================
 
-@app.route("/", methods=["GET"])
-def serve_index():
-    """Serve the React app index.html."""
-    return send_from_directory(app.static_folder, "index.html")
-
-
-@app.route("/<path:path>", methods=["GET"])
-def serve_static(path):
+@app.route("/<path:filename>")
+def serve_static(filename):
     """Serve static files."""
-    return send_from_directory(app.static_folder, path)
+    # First try to serve the specific file
+    try:
+        return send_from_directory(app.static_folder, filename)
+    except Exception:
+        # If file not found, serve index.html for client-side routing
+        return send_from_directory(app.static_folder, "index.html")
+
+
+@app.route("/")
+def serve_root():
+    """Serve the React app index.html for root route."""
+    return send_from_directory(app.static_folder, "index.html")
 
 
 if __name__ == "__main__":
