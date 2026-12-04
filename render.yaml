@@ -17,5 +17,5 @@ services:
         value: false
       - key: SAIA_API_KEY
         sync: false
-      - key: VITE_API_URL
+      - key: API_HOST
         value: https://lost-and-found-matcher-5w36.onrender.com

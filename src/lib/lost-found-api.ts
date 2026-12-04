@@ -4,12 +4,12 @@
  */
 
 // Use VITE_API_URL for Vercel (build-time) or process.env for TanStack Start (runtime)
-// Defaults to empty string for same-domain requests (works with Vercel services rewrites)
+// For production on Render, the API is served from the same domain (backed by Flask)
 // Falls back to localhost for local development
 const API_BASE_URL =
   (import.meta.env ? import.meta.env["VITE_API_URL"] : undefined) ||
   (typeof process !== "undefined" && process.env ? process.env["VITE_API_URL"] : undefined) ||
-  "http://localhost:5000";
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5000");
 
 export interface FoundItem {
   id: string;
