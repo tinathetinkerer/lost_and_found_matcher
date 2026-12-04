@@ -3,54 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Lost and Found Matcher</title>
+    <title>Foundly - Reunite lost items with their owners</title>
+    <meta name="description" content="An AI-powered lost and found matcher that helps reunite lost items with their owners" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <style>
       body {
         font-family: system-ui, -apple-system, sans-serif;
-        max-width: 800px;
-        margin: 0 auto;
-        padding: 20px;
-        line-height: 1.6;
+        margin: 0;
+        padding: 0;
       }
-      h1 { color: #1a1a1a; }
-      .api-status { background: #e0e7ff; padding: 15px; border-radius: 8px; margin: 20px 0; }
-      .api-status.success { background: #d1fae5; }
-      .btn { display: inline-block; background: #4f46e5; color: white; padding: 10px 20px; border-radius: 6px; text-decoration: none; margin: 5px; }
-      .btn:hover { background: #4338ca; }
-    </style>
+    </style>
+    <script type="module" crossorigin src="/assets/index-pu_7Nbbt.js"></script>
   </head>
   <body>
-    <h1>Lost and Found Matcher</h1>
-    <p>Welcome to the Lost and Found Matcher API service!</p>
-    
-    <div class="api-status">
-      <h2>API Status: Running</h2>
-      <p>The backend API is running successfully.</p>
-    </div>
-
-    <h2>Available Endpoints:</h2>
-    <ul>
-      <li><a href="/api/health">GET /api/health</a> - Health check</li>
-      <li><a href="/api/found-items">GET /api/found-items</a> - List found items</li>
-      <li><a href="/api/lost-items">GET /api/lost-items</a> - List lost items</li>
-      <li><a href="/api/categories">GET /api/categories</a> - Get categories</li>
-      <li><a href="/api/match">POST /api/match</a> - Find matches between lost and found items</li>
-    </ul>
-
-    <h2>Frontend Status:</h2>
-    <p>The frontend is currently being built. Please check back shortly.</p>
-
-    <div style="margin-top: 30px; padding: 20px; background: #f3f4f6; border-radius: 8px;">
-      <h3>API Documentation</h3>
-      <p>The backend API provides endpoints for:</p>
-      <ul>
-        <li>Reporting found items</li>
-        <li>Reporting lost items</li>
-        <li>Matching lost items with found items using AI analysis</li>
-        <li>Category filtering</li>
-        <li>Status updates</li>
-      </ul>
-    </div>
+    <div id="root"></div>
   </body>
 </html>

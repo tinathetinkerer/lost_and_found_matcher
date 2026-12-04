@@ -20,7 +20,7 @@ from ai_analyzer import (
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item
 )
 
-app = Flask(__name__, static_folder="../dist", static_url_path="")
+app = Flask(__name__, static_folder=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dist"), static_url_path="")
 CORS(app)
 
 # Category options

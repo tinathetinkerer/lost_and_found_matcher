@@ -8,3 +8,10 @@ __pycache__/
 *.pyo
 .DS_Store
 Thumbs.db
+
+# Keep the data directory for persistence
+data/
+data/*.json
+
+# Keep the build output (dist) for deployment
+# dist/

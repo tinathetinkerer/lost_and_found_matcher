@@ -6,7 +6,9 @@ services:
     region: ohio
     plan: free
     buildCommand: |
-      cd backend && pip install -r requirements.txt
+      pip install -r backend/requirements.txt
+      npm install
+      npm run build
     startCommand: cd backend && python server.py
     envVars:
       - key: PORT
@@ -15,3 +17,5 @@ services:
         value: false
       - key: SAIA_API_KEY
         sync: false
+      - key: VITE_API_URL
+        value: https://lost-and-found-matcher-5w36.onrender.com
