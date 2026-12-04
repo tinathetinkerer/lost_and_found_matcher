@@ -13,19 +13,20 @@ export function useMatchFoundItems() {
   });
 
   // Transform items into match format for the UI
+  // Note: The API returns items with 'name' field, not 'title'
   const matches = [
     ...foundItems.slice(0, 3).map((item) => ({
-      matchedTitle: item.title,
-      matchedLocation: item.location,
-      itemType: item.item_type,
+      matchedTitle: item.name || "Unknown Item",
+      matchedLocation: item.location || "Unknown Location",
+      itemType: item.category || "Other",
       matchedImage: item.image_url || "/placeholder.jpg",
       matchScore: 95,
       matchReason: "Based on image analysis",
     })),
     ...lostItems.slice(0, 3).map((item) => ({
-      matchedTitle: item.title,
-      matchedLocation: item.location,
-      itemType: item.item_type,
+      matchedTitle: item.name || "Unknown Item",
+      matchedLocation: item.location || "Unknown Location",
+      itemType: item.category || "Other",
       matchedImage: item.image_url || "/placeholder.jpg",
       matchScore: 85,
       matchReason: "Based on description match",
