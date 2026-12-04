@@ -377,6 +377,12 @@ def update_item_status_route(item_id):
 
 # ==================== STATIC FILES ====================
 
+@app.route("/")
+def serve_root():
+    """Serve the React app index.html for root route."""
+    return send_from_directory(app.static_folder, "index.html")
+
+
 @app.route("/<path:filename>")
 def serve_static(filename):
     """Serve static files."""
@@ -388,9 +394,16 @@ def serve_static(filename):
         return send_from_directory(app.static_folder, "index.html")
 
 
-@app.route("/")
-def serve_root():
-    """Serve the React app index.html for root route."""
+# Catch-all for API routes (must come after static file routes)
+@app.route("/api/<path:path>")
+def api_catchall(path):
+    """Return 404 for undefined API endpoints."""
+    return jsonify({"error": "Not found"}), 404
+
+
+@app.errorhandler(404)
+def not_found(error):
+    """Handle 404 errors - serve index.html for SPA routing."""
     return send_from_directory(app.static_folder, "index.html")
 
 
