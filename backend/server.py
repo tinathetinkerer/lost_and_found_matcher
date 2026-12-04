@@ -380,6 +380,8 @@ def update_item_status_route(item_id):
 @app.route("/")
 def serve_root():
     """Serve the React app index.html for root route."""
+    # The static_folder is already set to dist/, so this serves dist/index.html
+    index_path = os.path.join(app.static_folder, "index.html")
     return send_from_directory(app.static_folder, "index.html")
 
 
