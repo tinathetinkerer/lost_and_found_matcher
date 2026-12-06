@@ -377,23 +377,50 @@ def update_item_status_route(item_id):
 
 # ==================== STATIC FILES ====================
 
+# Vite writes content-hashed bundles into dist/assets, so those files can be
+# cached forever. index.html must never be cached: a stale copy points at
+# bundles that the next deploy deleted, and the browser then requests JS/CSS
+# files that no longer exist.
+ASSET_EXTENSIONS = {
+    ".js", ".mjs", ".css", ".map", ".json", ".png", ".jpg", ".jpeg", ".gif",
+    ".svg", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".eot", ".txt",
+    ".webmanifest", ".mp4", ".webm",
+}
+
+
+def _send_spa_index():
+    """Serve dist/index.html (caching is disabled in add_cache_headers)."""
+    return send_from_directory(app.static_folder, "index.html")
+
+
 @app.route("/")
 def serve_root():
     """Serve the React app index.html for root route."""
-    # The static_folder is already set to dist/, so this serves dist/index.html
-    index_path = os.path.join(app.static_folder, "index.html")
-    return send_from_directory(app.static_folder, "index.html")
+    return _send_spa_index()
 
 
 @app.route("/<path:filename>")
 def serve_static(filename):
-    """Serve static files."""
-    # First try to serve the specific file
-    try:
-        return send_from_directory(app.static_folder, filename)
-    except Exception:
-        # If file not found, serve index.html for client-side routing
-        return send_from_directory(app.static_folder, "index.html")
+    """Serve a real static file, falling back to index.html only for page routes."""
+    safe_name = os.path.normpath(filename).lstrip("\\/")
+    dist_root = os.path.abspath(app.static_folder)
+    full_path = os.path.abspath(os.path.join(dist_root, safe_name))
+
+    # Never let a crafted path escape the dist folder.
+    if not full_path.startswith(dist_root + os.sep):
+        return jsonify({"error": "Not found"}), 404
+
+    if os.path.isfile(full_path):
+        return send_from_directory(app.static_folder, safe_name)
+
+    # A missing file that looks like an asset is a genuine 404. Returning
+    # index.html here hands HTML to <script>/<link> tags, the browser rejects
+    # the MIME type and the whole app fails to boot.
+    if os.path.splitext(safe_name)[1].lower() in ASSET_EXTENSIONS:
+        return jsonify({"error": "Not found"}), 404
+
+    # Extension-less paths are client-side routes (/found, /results/<id>...).
+    return _send_spa_index()
 
 
 # Catch-all for API routes (must come after static file routes)
@@ -405,8 +432,24 @@ def api_catchall(path):
 
 @app.errorhandler(404)
 def not_found(error):
-    """Handle 404 errors - serve index.html for SPA routing."""
-    return send_from_directory(app.static_folder, "index.html")
+    """Serve index.html for SPA routes and real 404s for everything else."""
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Not found"}), 404
+    if os.path.splitext(request.path)[1].lower() in ASSET_EXTENSIONS:
+        return jsonify({"error": "Not found"}), 404
+    return _send_spa_index()
+
+
+@app.after_request
+def add_cache_headers(response):
+    """Hashed assets are immutable; HTML must always be revalidated."""
+    if request.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 
 if __name__ == "__main__":
