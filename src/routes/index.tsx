@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { MapPin, Camera, Search, ArrowRight, CheckCircle } from "lucide-react";
+import { MapPin, Camera, Search, ArrowRight, CheckCircle, Sparkles } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { useLostItems, useFoundItems } from "@/hooks";
 
@@ -16,14 +16,14 @@ export const Route = createFileRoute("/")({
 });
 
 const demoLostItems = [
-  { id: "1", name: "Blue Backpack", location: "Central Park", category: "Bags" },
-  { id: "2", name: "Black Wallet", location: "Coffee Shop", category: "Wallet" },
-  { id: "3", name: "Sunglasses", location: "Bus Station", category: "Accessories" },
+  { id: "1", name: "Blue Backpack", location: "Central Park", category: "Bags", image: "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=400&h=300&fit=crop" },
+  { id: "2", name: "Black Wallet", location: "Coffee Shop", category: "Wallet", image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&h=300&fit=crop" },
+  { id: "3", name: "Sunglasses", location: "Bus Station", category: "Accessories", image: "https://images.unsplash.com/photo-1511499767150-a43a377e3a77?w=400&h=300&fit=crop" },
 ];
 
 const demoFoundItems = [
-  { id: "1", name: "Sunglasses", location: "Library", category: "Accessories" },
-  { id: "2", name: "Umbrella", location: "Shopping Mall", category: "Outerwear" },
+  { id: "1", name: "Sunglasses", location: "Library", category: "Accessories", image: "https://images.unsplash.com/photo-1511499767150-a43a377e3a77?w=400&h=300&fit=crop" },
+  { id: "2", name: "Umbrella", location: "Shopping Mall", category: "Outerwear", image: "https://images.unsplash.com/photo-1516339403926-39504dfd474c?w=400&h=300&fit=crop" },
 ];
 
 function Home() {
