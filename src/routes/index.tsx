@@ -164,10 +164,11 @@ function Home() {
   const query = searchTerm.trim().toLowerCase();
   const matchesQuery = (item: CardItem) =>
     !query ||
-    item.name.toLowerCase().includes(query) ||
-    item.location.toLowerCase().includes(query) ||
-    item.category.toLowerCase().includes(query) ||
-    item.description.toLowerCase().includes(query);
+    [item.name, item.location, item.category, item.description].some((value) =>
+      String(value ?? "")
+        .toLowerCase()
+        .includes(query),
+    );
 
   const visibleLost = lostList.filter(matchesQuery);
   const visibleFound = foundList.filter(matchesQuery);

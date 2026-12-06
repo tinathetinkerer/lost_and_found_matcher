@@ -12,7 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2, Camera, MapPin, Tag, Info } from "lucide-react";
-import { createLostItem, getCategories } from "@/lib/lost-found-api";
+import { createLostItem } from "@/lib/lost-found-api";
+import { NavBar } from "@/components/NavBar";
+import { useCategories } from "@/hooks/use-categories";
 
 const lostItemSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -37,7 +39,7 @@ export const Route = createFileRoute("/lost")({
 function LostItemReport() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [categories, setCategories] = useState<string[]>([]);
+  const { categories } = useCategories();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +84,8 @@ function LostItemReport() {
   };
 
   return (
-    <div className="min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-background px-4 pb-16 pt-28 sm:px-6 lg:px-8">
+      <NavBar />
       <div className="mx-auto max-w-2xl">
         <div className="text-center mb-8">
           <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
@@ -259,13 +262,3 @@ function LostItemReport() {
     </div>
   );
 }
-
-// Load categories on mount
-LostItemReport.useLoaderData = async () => {
-  try {
-    const categories = await getCategories();
-    return { categories };
-  } catch {
-    return { categories: [] };
-  }
-};
