@@ -1,30 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Loader2, Camera, MapPin, Tag, Info } from "lucide-react";
-import { createLostItem } from "@/lib/lost-found-api";
 import { NavBar } from "@/components/NavBar";
 import { useCategories } from "@/hooks/use-categories";
-
-const lostItemSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  location: z.string().min(2, "Location must be at least 2 characters"),
-  description: z.string().min(10, "Description must be at least 10 characters"),
-  category: z.string().min(1, "Please select a category"),
-  image_url: z.string().optional().or(z.literal("")),
-});
-
-type LostItemForm = z.infer<typeof lostItemSchema>;
+import { createLostItem } from "@/lib/lost-found-api";
+import { Loader2, Camera, MapPin, Tag, Info } from "lucide-react";
 
 export const Route = createFileRoute("/lost")({
   component: LostItemReport,
@@ -36,46 +22,94 @@ export const Route = createFileRoute("/lost")({
   }),
 });
 
+type FormValues = {
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url: string;
+};
+
+type FormErrors = Partial<Record<keyof FormValues, string>>;
+
+const EMPTY_FORM: FormValues = {
+  name: "",
+  location: "",
+  description: "",
+  category: "",
+  image_url: "",
+};
+
+function validate(values: FormValues): FormErrors {
+  const errors: FormErrors = {};
+  if (values.name.trim().length < 2) {
+    errors.name = "Item name must be at least 2 characters.";
+  }
+  if (values.location.trim().length < 2) {
+    errors.location = "Location must be at least 2 characters.";
+  }
+  if (values.category.trim().length === 0) {
+    errors.category = "Please choose a category.";
+  }
+  if (values.description.trim().length < 10) {
+    errors.description = "Please describe the item in at least 10 characters.";
+  }
+  return errors;
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) {
+    return null;
+  }
+  return <p className="text-sm text-destructive">{message}</p>;
+}
+
 function LostItemReport() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { categories } = useCategories();
+
+  const [values, setValues] = useState<FormValues>(EMPTY_FORM);
+  const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const form = useForm<LostItemForm>({
-    resolver: zodResolver(lostItemSchema),
-    defaultValues: {
-      name: "",
-      location: "",
-      description: "",
-      category: "",
-      image_url: "",
-    },
-  });
+  const handleChange =
+    (field: keyof FormValues) =>
+    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+      const value = event.target.value;
+      setValues((previous) => ({ ...previous, [field]: value }));
+      setErrors((previous) => (previous[field] ? { ...previous, [field]: undefined } : previous));
+    };
 
-  const onSubmit = async (data: LostItemForm) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const nextErrors = validate(values);
+    if (Object.values(nextErrors).some(Boolean)) {
+      setErrors(nextErrors);
+      return;
+    }
+
+    setErrors({});
     setIsSubmitting(true);
     setError(null);
 
     try {
       const item = await createLostItem({
-        name: data.name,
-        location: data.location,
-        description: data.description,
-        category: data.category,
-        image_url: data.image_url || undefined,
-        status: "unclaimed" as const,
+        name: values.name.trim(),
+        location: values.location.trim(),
+        description: values.description.trim(),
+        category: values.category,
+        image_url: values.image_url.trim() || undefined,
+        status: "unclaimed",
       });
 
       setSuccess(true);
-      // Invalidate queries to refresh data
       queryClient.invalidateQueries({ queryKey: ["lost-items"] });
       queryClient.invalidateQueries({ queryKey: ["found-items"] });
-      setTimeout(() => {
-        navigate({ to: `/results/${item.id}` });
-      }, 2000);
+      window.setTimeout(() => navigate({ to: "/results/" + item.id }), 1500);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit lost item");
     } finally {
@@ -86,152 +120,141 @@ function LostItemReport() {
   return (
     <div className="min-h-screen bg-background px-4 pb-16 pt-28 sm:px-6 lg:px-8">
       <NavBar />
+
       <div className="mx-auto max-w-2xl">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+        <div className="mb-8 text-center">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
             Report Lost Item
           </h1>
-          <p className="mt-4 text-lg text-muted-foreground">
-            Describe your lost item and let AI help find potential matches
+          <p className="mt-3 text-base text-muted-foreground">
+            Tell us what you lost and where. It takes about two minutes.
           </p>
         </div>
 
         {success ? (
-          <Card className="border-green-500/30 bg-green-500/10">
+          <Card className="border-emerald-500/30 bg-emerald-500/10">
             <CardHeader>
-              <CardTitle className="text-green-600 dark:text-green-400">Item Reported Successfully!</CardTitle>
+              <CardTitle className="text-emerald-700">Item reported successfully</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-muted-foreground">
-                Your lost item has been submitted. AI will analyze it and search for potential matches.
+                Your lost item has been submitted. AI will compare it against found reports and
+                surface likely matches.
               </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Redirecting to results...
-              </p>
+              <p className="mt-2 text-sm text-muted-foreground">Redirecting you to your matches...</p>
             </CardContent>
           </Card>
         ) : (
           <Card>
             <CardHeader>
-              <CardTitle>Lost Item Details</CardTitle>
-              <CardDescription>
-                Please provide accurate information about the item you lost
-              </CardDescription>
+              <CardTitle>Lost item details</CardTitle>
+              <CardDescription>Please provide accurate information about the item.</CardDescription>
             </CardHeader>
             <CardContent>
-              {error && (
+              {error ? (
                 <Alert variant="destructive" className="mb-6">
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
-              )}
+              ) : null}
 
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                {/* Name Field */}
+              <form onSubmit={handleSubmit} noValidate className="space-y-6">
                 <div className="space-y-2">
                   <Label htmlFor="name">
-                    <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-2">
                       <Info className="h-4 w-4" />
-                      Item Name
-                    </div>
+                      Item name
+                    </span>
                   </Label>
                   <Input
                     id="name"
-                    {...form.register("name")}
-                    placeholder="e.g., Blue Backpack with Red Stripes"
+                    name="name"
+                    value={values.name}
+                    onChange={handleChange("name")}
+                    placeholder="e.g., Black leather wallet"
                     disabled={isSubmitting}
                   />
-                  {form.formState.errors.name && (
-                    <p className="text-sm text-destructive">
-                      {form.formState.errors.name.message}
-                    </p>
-                  )}
+                  <FieldError message={errors.name} />
                 </div>
 
-                {/* Location Field */}
                 <div className="space-y-2">
                   <Label htmlFor="location">
-                    <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-2">
                       <MapPin className="h-4 w-4" />
-                      Where Lost
-                    </div>
+                      Where did you lose it
+                    </span>
                   </Label>
                   <Input
                     id="location"
-                    {...form.register("location")}
-                    placeholder="e.g., Coffee Shop on Main Street"
+                    name="location"
+                    value={values.location}
+                    onChange={handleChange("location")}
+                    placeholder="e.g., Central Library, 2nd floor"
                     disabled={isSubmitting}
                   />
-                  {form.formState.errors.location && (
-                    <p className="text-sm text-destructive">
-                      {form.formState.errors.location.message}
-                    </p>
-                  )}
+                  <FieldError message={errors.location} />
                 </div>
 
-                {/* Category Field */}
                 <div className="space-y-2">
-                  <Label htmlFor="category">Category</Label>
-                  <div className="relative">
-                    <Tag className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                    <select
-                      id="category"
-                      {...form.register("category")}
-                      disabled={isSubmitting}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 pl-9 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <option value="">Select a category</option>
-                      {categories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {form.formState.errors.category && (
-                    <p className="text-sm text-destructive">
-                      {form.formState.errors.category.message}
-                    </p>
-                  )}
+                  <Label htmlFor="category">
+                    <span className="flex items-center gap-2">
+                      <Tag className="h-4 w-4" />
+                      Category
+                    </span>
+                  </Label>
+                  <select
+                    id="category"
+                    name="category"
+                    value={values.category}
+                    onChange={handleChange("category")}
+                    disabled={isSubmitting}
+                    className="flex h-11 w-full rounded-md border border-input bg-white px-3 text-sm text-foreground shadow-sm outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    <option value="">Select a category</option>
+                    {categories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldError message={errors.category} />
                 </div>
 
-                {/* Description Field */}
                 <div className="space-y-2">
                   <Label htmlFor="description">
-                    <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-2">
                       <Info className="h-4 w-4" />
                       Description
-                    </div>
+                    </span>
                   </Label>
                   <Textarea
                     id="description"
-                    {...form.register("description")}
-                    placeholder="Describe the item in detail..."
+                    name="description"
+                    value={values.description}
+                    onChange={handleChange("description")}
+                    placeholder="Describe the item: colour, brand, marks, when you last had it..."
                     className="min-h-[120px]"
                     disabled={isSubmitting}
                   />
-                  {form.formState.errors.description && (
-                    <p className="text-sm text-destructive">
-                      {form.formState.errors.description.message}
-                    </p>
-                  )}
+                  <FieldError message={errors.description} />
                 </div>
 
-                {/* Image URL Field */}
                 <div className="space-y-2">
                   <Label htmlFor="image_url">
-                    <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-2">
                       <Camera className="h-4 w-4" />
-                      Image URL (Optional)
-                    </div>
+                      Image URL (optional)
+                    </span>
                   </Label>
                   <Input
                     id="image_url"
-                    {...form.register("image_url")}
-                    placeholder="https://example.com/image.jpg"
+                    name="image_url"
+                    value={values.image_url}
+                    onChange={handleChange("image_url")}
+                    placeholder="https://example.com/photo.jpg"
                     disabled={isSubmitting}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Paste a URL to an image of the lost item. This helps AI analyze and match.
+                    A photo link helps the AI describe and match the item more accurately.
                   </p>
                 </div>
 
@@ -252,9 +275,9 @@ function LostItemReport() {
 
         <div className="mt-8 text-center">
           <p className="text-sm text-muted-foreground">
-            Already reported a found item?{" "}
-            <a href="/found" className="text-primary hover:underline">
-              Report it here
+            Found something instead?{" "}
+            <a href="/found" className="font-medium text-primary hover:underline">
+              Report a found item
             </a>
           </p>
         </div>
