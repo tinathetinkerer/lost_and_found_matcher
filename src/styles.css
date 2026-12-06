@@ -2,9 +2,8 @@
 
 /* ------------------------------------------------------------------
    Design tokens.
-   Tailwind v4 reads @theme and turns each entry into real utilities
+   Tailwind v4 turns each @theme entry into real utilities
    (bg-primary, text-muted-foreground, border-input, font-display...).
-   Without this block every shadcn class in the app was a no-op.
    ------------------------------------------------------------------ */
 @theme {
   --color-background: #faf9f6;
@@ -46,162 +45,41 @@
   --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.05), 0 8px 24px -12px rgba(24, 24, 27, 0.12);
 }
 
-/* Keep the existing warm-minimal palette available as raw vars too */
+/* ------------------------------------------------------------------
+   Base styles.
 
-/* Warm Minimalism Design System for Foundly */
+   IMPORTANT: everything here MUST stay inside @layer base. Unlayered
+   CSS outranks every rule in @layer utilities, so an unlayered
+   "* { margin: 0; padding: 0 }" reset silently cancels all p-*/m-*
+   utilities (no page gutters, no centred hero, no nav spacing).
+   Tailwind preflight already handles the reset, so we do not repeat it.
+   ------------------------------------------------------------------ */
+@layer base {
+  :root {
+    --bg-warm-off-white: #faf9f6;
+    --bg-soft-cream: #f5f0eb;
+    --text-charcoal: #18181b;
+    --text-gray: #71717a;
+    --primary-terracotta: #e07a5f;
+    --primary-dark: #c8634b;
+    --border-light: #e4e4e7;
+    --card-white: #ffffff;
+  }
 
-/* Color Palette */
-:root {
-  --bg-warm-off-white: #FAF9F6;
-  --bg-soft-cream: #F5F0EB;
-  --text-charcoal: #18181B;
-  --text-gray: #71717A;
-  --primary-terracotta: #E07A5F;
-  --primary-dark: #C8634B;
-  --border-light: #E4E4E7;
-  --card-white: #FFFFFF;
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
 }
 
-/* Global Styles */
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-body {
-  background-color: var(--bg-warm-off-white);
-  color: var(--text-charcoal);
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  line-height: 1.6;
-}
-
-/* Foundly Hero Section */
-.foundly-hero {
-  position: relative;
-  padding: 8rem 0 6rem;
-  overflow: hidden;
-}
-
-.foundly-hero::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 100rem;
-  height: 100rem;
-  background: radial-gradient(circle, rgba(224, 122, 95, 0.05) 0%, transparent 70%);
-  transform: translateX(-50%);
-  z-index: 0;
-}
-
-/* Cards */
-.warm-card {
-  background: var(--card-white);
-  border: 1px solid var(--border-light);
-  border-radius: 14px;
-  box-shadow: 0 1px 3px 0 var(--border-light), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
-  transition: box-shadow 200ms ease, transform 200ms ease;
-}
-
-.warm-card:hover {
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
-  transform: translateY(-1px);
-}
-
-/* Buttons */
-.warm-btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  padding: 12px 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-charcoal);
-  background-color: var(--primary-terracotta);
-  border: 1px solid var(--primary-terracotta);
-  transition: all 150ms ease;
-}
-
-.warm-btn-primary:hover {
-  background-color: var(--primary-dark);
-  border-color: var(--primary-dark);
-}
-
-.warm-btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  padding: 12px 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-charcoal);
-  background-color: var(--bg-soft-cream);
-  border: 1px solid var(--border-light);
-  transition: all 150ms ease;
-}
-
-.warm-btn-secondary:hover {
-  background-color: #EFE9E4;
-}
-
-/* Match Badges */
-.match-badge-excellent {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #065F46;
-  background-color: #ECFDF5;
-}
-
-.match-badge-good {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #1E40AF;
-  background-color: #EFF6FF;
-}
-
-.match-badge-possible {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #92400E;
-  background-color: #FEFCE8;
-}
-
-.match-badge-low {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #374151;
-  background-color: #F3F4F6;
-}
-
-/* Text Gradients */
-.warm-gradient-text {
-  background: linear-gradient(135deg, var(--primary-terracotta) 0%, var(--primary-dark) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* Animations */
+/* ------------------------------------------------------------------
+   Motion helpers. Layered so utilities like motion-reduce:animate-none
+   can still override them.
+   ------------------------------------------------------------------ */
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -213,25 +91,8 @@ body {
   }
 }
 
-.animate-rise {
-  animation: rise-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 0;
-  text-align: center;
-}
-
-.match-card {
-  transition: all 200ms ease;
-}
-
-.match-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  transform: translateY(-2px);
+@layer components {
+  .animate-rise {
+    animation: rise-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
 }

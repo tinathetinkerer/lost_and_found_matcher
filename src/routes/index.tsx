@@ -1,4 +1,4 @@
-﻿import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NavBar } from "@/components/NavBar";
@@ -180,7 +180,7 @@ function Home() {
       <section className="relative overflow-hidden px-5 pb-14 pt-28 sm:pt-32">
         <div className="pointer-events-none absolute inset-x-0 -top-40 -z-10 h-96 bg-[radial-gradient(60%_60%_at_50%_0%,rgba(224,122,95,0.16),transparent)]" />
 
-        <div className="mx-auto max-w-2xl text-center">
+        <div className="mx-auto max-w-3xl text-center">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#E4E4E7] bg-white/80 px-3 py-1.5 text-xs font-semibold text-[#E07A5F] shadow-card backdrop-blur">
             <Sparkles className="h-3.5 w-3.5" />
             AI-powered matching
@@ -264,9 +264,9 @@ function Home() {
 
           {visibleLost.length === 0 ? (
             <EmptyState
-              title="No lost items match your search"
-              hint="Try a different word, or clear the search to see everything."
-              onClear={() => setSearchTerm("")}
+              title={query ? "No lost items match your search" : "No lost items reported yet"}
+              hint={query ? "Try a different word, or clear the search to see everything." : "Nothing here yet. New reports appear here right away."}
+              onClear={query ? () => setSearchTerm("") : undefined}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -296,9 +296,9 @@ function Home() {
 
           {visibleFound.length === 0 ? (
             <EmptyState
-              title="No found items match your search"
-              hint="Try a different word, or clear the search to see everything."
-              onClear={() => setSearchTerm("")}
+              title={query ? "No found items match your search" : "No found items reported yet"}
+              hint={query ? "Try a different word, or clear the search to see everything." : "Nothing here yet. New reports appear here right away."}
+              onClear={query ? () => setSearchTerm("") : undefined}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -397,19 +397,33 @@ function Step({ number, title, text }: { number: string; title: string; text: st
   );
 }
 
-function EmptyState({ title, hint, onClear }: { title: string; hint: string; onClear: () => void }) {
+function EmptyState({
+  title,
+  hint,
+  onClear,
+}: {
+  title: string;
+  hint: string;
+  onClear?: () => void;
+}) {
   return (
-    <div className="rounded-2xl border border-dashed border-[#E4E4E7] bg-white px-6 py-12 text-center">
-      <Search className="mx-auto h-8 w-8 text-[#D4D4D8]" />
-      <p className="mt-3 text-base font-semibold text-[#18181B]">{title}</p>
-      <p className="mt-1 text-sm text-[#71717A]">{hint}</p>
-      <button
-        type="button"
-        onClick={onClear}
-        className="mt-4 text-sm font-semibold text-[#E07A5F] hover:underline"
-      >
-        Clear search
-      </button>
+    <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-[#E4E4E7] bg-white/70 px-6 py-8 text-center sm:flex-row sm:text-left">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F5F0EB] text-[#A1A1AA]">
+        <Search className="h-5 w-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-[#18181B]">{title}</p>
+        <p className="text-sm text-[#71717A]">{hint}</p>
+      </div>
+      {onClear ? (
+        <button
+          type="button"
+          onClick={onClear}
+          className="shrink-0 rounded-full border border-[#E4E4E7] bg-white px-4 py-2 text-sm font-semibold text-[#E07A5F] transition-colors hover:bg-[#F5F0EB]"
+        >
+          Clear search
+        </button>
+      ) : null}
     </div>
   );
 }
