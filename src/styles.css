@@ -1,3 +1,53 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Design tokens.
+   Tailwind v4 reads @theme and turns each entry into real utilities
+   (bg-primary, text-muted-foreground, border-input, font-display...).
+   Without this block every shadcn class in the app was a no-op.
+   ------------------------------------------------------------------ */
+@theme {
+  --color-background: #faf9f6;
+  --color-foreground: #18181b;
+
+  --color-card: #ffffff;
+  --color-card-foreground: #18181b;
+
+  --color-popover: #ffffff;
+  --color-popover-foreground: #18181b;
+
+  --color-primary: #e07a5f;
+  --color-primary-foreground: #ffffff;
+
+  --color-secondary: #f5f0eb;
+  --color-secondary-foreground: #18181b;
+
+  --color-muted: #f5f0eb;
+  --color-muted-foreground: #71717a;
+
+  --color-accent: #f5f0eb;
+  --color-accent-foreground: #18181b;
+
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+
+  --color-border: #e4e4e7;
+  --color-input: #e4e4e7;
+  --color-ring: #e07a5f;
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
+
+  --shadow-lift: 0 10px 30px -12px rgba(24, 24, 27, 0.18);
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.05), 0 8px 24px -12px rgba(24, 24, 27, 0.12);
+}
+
+/* Keep the existing warm-minimal palette available as raw vars too */
+
 /* Warm Minimalism Design System for Foundly */
 
 /* Color Palette */
@@ -22,7 +72,8 @@
 body {
   background-color: var(--bg-warm-off-white);
   color: var(--text-charcoal);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
   line-height: 1.6;
 }
 

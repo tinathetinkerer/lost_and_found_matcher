@@ -1,219 +1,362 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+﻿import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { MapPin, Camera, Search, ArrowRight, CheckCircle, Sparkles } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
-import { useLostItems, useFoundItems } from "@/hooks";
+import { MapPin, Camera, Search, ArrowRight, CheckCircle2, Sparkles, Clock } from "lucide-react";
+import { useLostItems, useFoundItems, useMatchFoundItems } from "@/hooks";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Foundly - Reunite lost items with their owners" },
-      { name: "description", content: "An AI-powered lost and found matcher" },
+      {
+        name: "description",
+        content: "An AI-powered lost and found matcher that helps reunite lost items with their owners",
+      },
+      { property: "og:title", content: "Foundly - Reunite lost items" },
+      {
+        property: "og:description",
+        content: "Report lost items and find matches with AI-powered image analysis.",
+      },
     ],
   }),
   component: Home,
 });
 
-const demoLostItems = [
-  { id: "1", name: "Blue Backpack", location: "Central Park", category: "Bags", image: "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=400&h=300&fit=crop" },
-  { id: "2", name: "Black Wallet", location: "Coffee Shop", category: "Wallet", image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&h=300&fit=crop" },
-  { id: "3", name: "Sunglasses", location: "Bus Station", category: "Accessories", image: "https://images.unsplash.com/photo-1511499767150-a43a377e3a77?w=400&h=300&fit=crop" },
+type CardItem = {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  category: string;
+  image_url?: string;
+  lost_date?: string;
+  found_date?: string;
+};
+
+// Fallback content so the homepage never looks empty when the API is cold or unreachable.
+const demoLostItems: CardItem[] = [
+  {
+    id: "1",
+    name: "Blue Backpack",
+    location: "Central Park",
+    description: "Navy backpack with red stripes and a laptop sleeve inside.",
+    category: "Bags",
+    lost_date: "15 Jan 2024",
+  },
+  {
+    id: "2",
+    name: "Black Wallet",
+    location: "Main Street Coffee Shop",
+    description: "Slim black leather wallet holding two bank cards.",
+    category: "Wallet",
+    lost_date: "14 Jan 2024",
+  },
+  {
+    id: "3",
+    name: "Aviator Sunglasses",
+    location: "City Bus Station",
+    description: "Ray-Ban aviators with a brown hard case.",
+    category: "Accessories",
+    lost_date: "13 Jan 2024",
+  },
 ];
 
-const demoFoundItems = [
-  { id: "1", name: "Sunglasses", location: "Library", category: "Accessories", image: "https://images.unsplash.com/photo-1511499767150-a43a377e3a77?w=400&h=300&fit=crop" },
-  { id: "2", name: "Umbrella", location: "Shopping Mall", category: "Outerwear", image: "https://images.unsplash.com/photo-1516339403926-39504dfd474c?w=400&h=300&fit=crop" },
+const demoFoundItems: CardItem[] = [
+  {
+    id: "1",
+    name: "Aviator Sunglasses",
+    location: "Central Library",
+    description: "Black aviators with a slightly scratched left lens.",
+    category: "Accessories",
+    found_date: "16 Jan 2024",
+  },
+  {
+    id: "2",
+    name: "Black Umbrella",
+    location: "Riverside Mall",
+    description: "Compact umbrella with blue tips and one bent spoke.",
+    category: "Umbrellas",
+    found_date: "15 Jan 2024",
+  },
+  {
+    id: "3",
+    name: "House Keys",
+    location: "Oak Street Gym",
+    description: "Three keys on a green carabiner ring.",
+    category: "Keys",
+    found_date: "14 Jan 2024",
+  },
 ];
+
+function Stat({ value, label }: { value: number; label: string }) {
+  return (
+    <div className="px-4 text-center">
+      <div className="text-2xl font-bold text-[#18181B] sm:text-3xl">{value}</div>
+      <div className="mt-1 text-xs font-medium text-[#71717A] sm:text-sm">{label}</div>
+    </div>
+  );
+}
+
+function ItemCard({ item, kind }: { item: CardItem; kind: "lost" | "found" }) {
+  const isLost = kind === "lost";
+  const date = isLost ? item.lost_date : item.found_date;
+
+  return (
+    <Link
+      to={isLost ? "/lost" : "/found"}
+      className="group flex h-full flex-col rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E07A5F]/60 hover:shadow-lift"
+    >
+      <div className="mb-4 flex items-start gap-3">
+        <span
+          className={
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl " +
+            (isLost ? "bg-[#E07A5F]/10 text-[#E07A5F]" : "bg-emerald-50 text-emerald-600")
+          }
+        >
+          {isLost ? <MapPin className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-base font-semibold text-[#18181B] transition-colors group-hover:text-[#E07A5F]">
+            {item.name}
+          </h3>
+          <p className="truncate text-xs font-medium uppercase tracking-wide text-[#71717A]">
+            {item.category}
+          </p>
+        </div>
+        <span
+          className={
+            "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold " +
+            (isLost ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600")
+          }
+        >
+          {isLost ? "Lost" : "Found"}
+        </span>
+      </div>
+
+      <p className="mb-4 line-clamp-2 text-sm leading-relaxed text-[#71717A]">{item.description}</p>
+
+      <div className="mt-auto space-y-2 border-t border-[#E4E4E7] pt-3 text-sm text-[#71717A]">
+        <div className="flex items-center gap-2">
+          <MapPin className="h-4 w-4 shrink-0" />
+          <span className="truncate">{item.location}</span>
+        </div>
+        {date ? (
+          <div className="flex items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0" />
+            <span>{date}</span>
+          </div>
+        ) : null}
+      </div>
+    </Link>
+  );
+}
 
 function Home() {
   const { lostItems, isLoading: lostLoading } = useLostItems();
   const { foundItems, isLoading: foundLoading } = useFoundItems();
+  const { matches } = useMatchFoundItems();
   const [searchTerm, setSearchTerm] = useState("");
 
-  const displayLostItems = lostLoading && lostItems.length === 0 ? demoLostItems : lostItems;
-  const displayFoundItems = foundLoading && foundItems.length === 0 ? demoFoundItems : foundItems;
+  const lostList = (lostLoading && lostItems.length === 0 ? demoLostItems : lostItems) as CardItem[];
+  const foundList = (foundLoading && foundItems.length === 0 ? demoFoundItems : foundItems) as CardItem[];
 
-  const filteredLostItems = displayLostItems.filter(
-    (item) =>
-      item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.category.toLowerCase().includes(searchTerm.toLowerCase())
+  const query = searchTerm.trim().toLowerCase();
+  const matchesQuery = (item: CardItem) =>
+    !query ||
+    item.name.toLowerCase().includes(query) ||
+    item.location.toLowerCase().includes(query) ||
+    item.category.toLowerCase().includes(query) ||
+    item.description.toLowerCase().includes(query);
+
+  const visibleLost = lostList.filter(matchesQuery);
+  const visibleFound = foundList.filter(matchesQuery);
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-background text-foreground">
       <NavBar />
 
-      {/* Hero Section */}
-      <section className="pt-40 pb-16 px-6">
-        <div className="mx-auto max-w-4xl text-center">
-          <h1 className="text-4xl sm:text-6xl font-bold text-[#18181B] mb-6 leading-tight">
+      {/* Hero */}
+      <section className="relative overflow-hidden px-5 pb-14 pt-28 sm:pt-32">
+        <div className="pointer-events-none absolute inset-x-0 -top-40 -z-10 h-96 bg-[radial-gradient(60%_60%_at_50%_0%,rgba(224,122,95,0.16),transparent)]" />
+
+        <div className="mx-auto max-w-2xl text-center">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#E4E4E7] bg-white/80 px-3 py-1.5 text-xs font-semibold text-[#E07A5F] shadow-card backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5" />
+            AI-powered matching
+          </span>
+
+          <h1 className="mt-6 text-3xl font-bold leading-tight tracking-tight text-[#18181B] sm:text-5xl">
             Lost something?
-            <span className="text-[#E07A5F]"> We will help you find it.</span>
+            <span className="mt-1 block text-[#E07A5F]">Let us help you get it back.</span>
           </h1>
-          <p className="text-lg text-[#71717A] mb-10 max-w-2xl mx-auto">
-            The easiest way to report lost items and find what has been lost.
+
+          <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-[#71717A] sm:text-lg">
+            Report a lost or found item in under two minutes. Foundly compares the details and lets you
+            know as soon as there is a likely match.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-            <Link to="/lost">
-              <Button className="w-full sm:w-auto bg-[#E07A5F] hover:bg-[#C8634B] text-white px-8 py-6 text-lg rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all">
-                <MapPin className="mr-3 h-5 w-5" />
-                I Lost Something
-              </Button>
+          <div className="mt-8 grid gap-3 text-left sm:grid-cols-2">
+            <Link
+              to="/lost"
+              className="group flex items-center gap-4 rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E07A5F]/60 hover:shadow-lift"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#E07A5F]/10 text-[#E07A5F]">
+                <MapPin className="h-6 w-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-semibold text-[#18181B]">I lost something</span>
+                <span className="block text-sm text-[#71717A]">Report it in 2 minutes</span>
+              </span>
+              <ArrowRight className="h-5 w-5 shrink-0 text-[#71717A] transition-transform group-hover:translate-x-1 group-hover:text-[#E07A5F]" />
             </Link>
-            <Link to="/found">
-              <Button className="w-full sm:w-auto bg-[#18181B] hover:bg-[#27272A] text-white px-8 py-6 text-lg rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all">
-                <Camera className="mr-3 h-5 w-5" />
-                I Found Something
-              </Button>
+
+            <Link
+              to="/found"
+              className="group flex items-center gap-4 rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/60 hover:shadow-lift"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <Camera className="h-6 w-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-semibold text-[#18181B]">I found something</span>
+                <span className="block text-sm text-[#71717A]">Help return it</span>
+              </span>
+              <ArrowRight className="h-5 w-5 shrink-0 text-[#71717A] transition-transform group-hover:translate-x-1 group-hover:text-emerald-600" />
             </Link>
           </div>
 
-          <div className="max-w-xl mx-auto">
-            <div className="relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#71717A]" />
-              <input
-                type="text"
-                placeholder="Search for lost or found items..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-4 py-4 rounded-xl border border-[#E4E4E7] bg-white text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:ring-2 focus:ring-[#E07A5F] focus:border-transparent"
-              />
-            </div>
+          <div className="relative mx-auto mt-6 max-w-xl">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#71717A]" />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search by item, place or category"
+              aria-label="Search lost and found items"
+              className="h-14 w-full rounded-full border border-[#E4E4E7] bg-white pl-12 pr-4 text-base text-[#18181B] shadow-card outline-none transition placeholder:text-[#A1A1AA] focus:border-[#E07A5F] focus:ring-2 focus:ring-[#E07A5F]/20"
+            />
+          </div>
 
-      {/* Quick Stats */}
-      <section className="py-12 border-y border-[#E4E4E7] bg-[#FAFAFA]">
-        <div className="mx-auto max-w-4xl px-6">
-          <div className="grid grid-cols-3 gap-8 text-center">
-            <div>
-              <div className="text-4xl font-bold text-[#E07A5F]">{displayLostItems.length}</div>
-              <div className="text-sm text-[#71717A] mt-1">Lost Items</div>
-            </div>
-            <div>
-              <div className="text-4xl font-bold text-[#E07A5F]">{displayFoundItems.length}</div>
-              <div className="text-sm text-[#71717A] mt-1">Found Items</div>
-            </div>
-            <div>
-              <div className="text-4xl font-bold text-[#E07A5F]">{Math.min(displayLostItems.length, displayFoundItems.length)}</div>
-              <div className="text-sm text-[#71717A] mt-1">Potential Matches</div>
-            </div>
+          <div className="mx-auto mt-8 grid max-w-md grid-cols-3 divide-x divide-[#E4E4E7] rounded-2xl border border-[#E4E4E7] bg-white py-4 shadow-card">
+            <Stat value={lostList.length} label="Lost items" />
+            <Stat value={foundList.length} label="Found items" />
+            <Stat value={matches.length} label="Matches" />
           </div>
         </div>
       </section>
 
-      {/* Lost Items */}
-      <section className="py-20 px-6">
-        <div className="mx-auto max-w-6xl">
-          <div className="flex items-center justify-between mb-10">
-            <h2 className="text-2xl font-bold text-[#18181B]">Recent Lost Items</h2>
-            <Link to="/lost" className="text-[#E07A5F] hover:text-[#C8634B] font-medium flex items-center gap-2">
+      {/* Recently lost */}
+      <section className="px-5 pb-4 pt-10">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-5 flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-[#18181B] sm:text-2xl">Recently lost</h2>
+              <p className="mt-1 text-sm text-[#71717A]">Recognise one of these? Open it to claim it.</p>
+            </div>
+            <Link
+              to="/lost"
+              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#E07A5F] hover:underline"
+            >
               View all <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          {filteredLostItems.length === 0 ? (
-            <div className="text-center py-16 bg-[#FAFAFA] rounded-2xl">
-              <Search className="h-12 w-12 text-[#71717A] mx-auto mb-4" />
-              <p className="text-[#71717A]">No items match your search.</p>
-            </div>
+          {visibleLost.length === 0 ? (
+            <EmptyState
+              title="No lost items match your search"
+              hint="Try a different word, or clear the search to see everything."
+              onClear={() => setSearchTerm("")}
+            />
           ) : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredLostItems.slice(0, 6).map((item) => (
-                <div key={item.id} className="bg-white p-6 rounded-2xl border border-[#E4E4E7] hover:border-[#E07A5F] hover:shadow-lg transition-all cursor-pointer group">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="h-12 w-12 rounded-xl bg-red-100 flex items-center justify-center flex-shrink-0">
-                      <MapPin className="h-6 w-6 text-red-600" />
-                    </div>
-                    <span className="text-xs font-medium text-red-600 bg-red-100 px-3 py-1 rounded-full">Lost</span>
-                  </div>
-                  <h3 className="font-semibold text-lg text-[#18181B] mb-1 group-hover:text-[#E07A5F] transition-colors">{item.name}</h3>
-                  <p className="text-sm text-[#71717A] mb-3">{item.category}</p>
-                  <div className="flex items-center gap-2 text-sm text-[#71717A]">
-                    <MapPin className="h-4 w-4" />
-                    <span className="truncate">{item.location}</span>
-                  </div>
-                </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleLost.slice(0, 6).map((item) => (
+                <ItemCard key={item.id} item={item} kind="lost" />
               ))}
             </div>
           )}
         </div>
       </section>
-          </div>
-        </div>
-      </section>
-  );
 
-
-      {/* Found Items */}
-      <section className="py-20 px-6 bg-[#FAFAFA]">
-        <div className="mx-auto max-w-6xl">
-          <div className="flex items-center justify-between mb-10">
-            <h2 className="text-2xl font-bold text-[#18181B]">Recent Found Items</h2>
-            <Link to="/found" className="text-[#E07A5F] hover:text-[#C8634B] font-medium flex items-center gap-2">
+      {/* Recently found */}
+      <section className="px-5 pb-4 pt-10">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-5 flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-[#18181B] sm:text-2xl">Recently found</h2>
+              <p className="mt-1 text-sm text-[#71717A]">Someone handed these in. Is one of them yours?</p>
+            </div>
+            <Link
+              to="/found"
+              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#E07A5F] hover:underline"
+            >
               View all <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {displayFoundItems.slice(0, 6).map((item) => (
-              <div key={item.id} className="bg-white p-6 rounded-2xl border border-[#E4E4E7] hover:border-[#E07A5F] hover:shadow-lg transition-all cursor-pointer group">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="h-12 w-12 rounded-xl bg-green-100 flex items-center justify-center flex-shrink-0">
-                    <Camera className="h-6 w-6 text-green-600" />
-                  </div>
-                  <span className="text-xs font-medium text-green-600 bg-green-100 px-3 py-1 rounded-full">Found</span>
-                </div>
-                <h3 className="font-semibold text-lg text-[#18181B] mb-1 group-hover:text-[#E07A5F] transition-colors">{item.name}</h3>
-                <p className="text-sm text-[#71717A] mb-3">{item.category}</p>
-                <div className="flex items-center gap-2 text-sm text-[#71717A]">
-                  <MapPin className="h-4 w-4" />
-                  <span className="truncate">{item.location}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+          {visibleFound.length === 0 ? (
+            <EmptyState
+              title="No found items match your search"
+              hint="Try a different word, or clear the search to see everything."
+              onClear={() => setSearchTerm("")}
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleFound.slice(0, 6).map((item) => (
+                <ItemCard key={item.id} item={item} kind="found" />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* How It Works */}
-      <section className="py-20 px-6">
-        <div className="mx-auto max-w-4xl text-center">
-          <h2 className="text-3xl font-bold text-[#18181B] mb-12">How it works</h2>
-          <div className="grid md:grid-cols-3 gap-8">
-            <div className="text-center">
-              <div className="h-16 w-16 rounded-2xl bg-[#E07A5F] text-white flex items-center justify-center mx-auto mb-6 text-2xl font-bold">1</div>
-              <h3 className="font-semibold text-lg text-[#18181B] mb-2">Report</h3>
-              <p className="text-[#71717A]">Tell us about your lost or found item in under 2 minutes.</p>
-            </div>
-            <div className="text-center">
-              <div className="h-16 w-16 rounded-2xl bg-[#E07A5F] text-white flex items-center justify-center mx-auto mb-6 text-2xl font-bold">2</div>
-              <h3 className="font-semibold text-lg text-[#18181B] mb-2">Match</h3>
-              <p className="text-[#71717A]">Our AI finds potential matches automatically.</p>
-            </div>
-            <div className="text-center">
-              <div className="h-16 w-16 rounded-2xl bg-[#E07A5F] text-white flex items-center justify-center mx-auto mb-6 text-2xl font-bold">3</div>
-              <h3 className="font-semibold text-lg text-[#18181B] mb-2">Reunite</h3>
-              <p className="text-[#71717A]">Connect with the owner or finder to get your item back.</p>
-            </div>
-          </div>
+      {/* How it works */}
+      <section className="mt-14 border-y border-[#E4E4E7] bg-white px-5 py-14">
+        <div className="mx-auto max-w-5xl">
+          <h2 className="text-center text-xl font-bold text-[#18181B] sm:text-2xl">How Foundly works</h2>
+          <p className="mx-auto mt-2 max-w-lg text-center text-sm text-[#71717A]">
+            Three short steps from lost to found again.
+          </p>
+
+          <ol className="mt-10 grid gap-4 md:grid-cols-3">
+            <Step
+              number="1"
+              title="Report it"
+              text="Describe the item, add the place and date, and include a photo if you have one."
+            />
+            <Step
+              number="2"
+              title="Let it match"
+              text="Foundly compares every new report against the opposite list and scores the similarity."
+            />
+            <Step
+              number="3"
+              title="Get reunited"
+              text="When a strong match appears, you get notified and can arrange the handover."
+            />
+          </ol>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="py-20 px-6 bg-[#18181B] text-white">
-        <div className="mx-auto max-w-4xl text-center">
-          <h2 className="text-3xl font-bold mb-4">Ready to get started?</h2>
-          <p className="text-lg mb-8 opacity-80">Join hundreds of people reuniting lost items every day.</p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Link to="/lost">
-              <Button className="w-full sm:w-auto bg-[#E07A5F] hover:bg-[#C8634B] text-white px-8 py-6 text-lg rounded-xl font-semibold">
-                Report Lost Item
+      {/* Closing call to action */}
+      <section className="px-5 py-14">
+        <div className="mx-auto max-w-3xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#E07A5F] to-[#C8634B] px-6 py-10 text-center shadow-lift sm:px-10">
+          <h2 className="text-2xl font-bold text-white sm:text-3xl">Ready to get it back?</h2>
+          <p className="mx-auto mt-3 max-w-lg text-sm text-white/90 sm:text-base">
+            It only takes two minutes, it is free, and you only need to do it once.
+          </p>
+
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link to="/lost" className="sm:w-auto">
+              <Button className="h-12 w-full rounded-xl bg-white px-6 text-base font-semibold text-[#C8634B] shadow-none hover:bg-white/90 sm:w-auto">
+                <MapPin className="mr-2 h-4 w-4" />
+                Report a lost item
               </Button>
             </Link>
-            <Link to="/found">
-              <Button className="w-full sm:w-auto bg-white text-[#18181B] hover:bg-gray-100 px-8 py-6 text-lg rounded-xl font-semibold">
-                Report Found Item
+            <Link to="/found" className="sm:w-auto">
+              <Button className="h-12 w-full rounded-xl border border-white/40 bg-white/10 px-6 text-base font-semibold text-white shadow-none hover:bg-white/20 sm:w-auto">
+                <Camera className="mr-2 h-4 w-4" />
+                Report a found item
               </Button>
             </Link>
           </div>
@@ -221,17 +364,52 @@ function Home() {
       </section>
 
       {/* Footer */}
-      <footer className="py-8 px-6 border-t border-[#E4E4E7]">
-        <div className="mx-auto max-w-4xl flex flex-col sm:flex-row items-center justify-between gap-4">
+      <footer className="border-t border-[#E4E4E7] px-5 py-8">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left">
           <div className="flex items-center gap-2">
-            <CheckCircle className="h-6 w-6 text-[#E07A5F]" />
-            <span className="font-bold text-[#18181B]">Foundly</span>
+            <CheckCircle2 className="h-5 w-5 text-[#E07A5F]" />
+            <span className="font-display text-base font-bold text-[#18181B]">Foundly</span>
           </div>
-          <p className="text-sm text-[#71717A]">© 2024 Foundly. Reuniting lost items with their owners.</p>
+          <nav className="flex items-center gap-5 text-sm text-[#71717A]">
+            <Link to="/lost" className="transition-colors hover:text-[#E07A5F]">
+              Lost items
+            </Link>
+            <Link to="/found" className="transition-colors hover:text-[#E07A5F]">
+              Found items
+            </Link>
+          </nav>
+          <p className="text-xs text-[#71717A]">Reuniting lost items with their owners.</p>
         </div>
       </footer>
     </div>
   );
 }
 
-export default Home;
+function Step({ number, title, text }: { number: string; title: string; text: string }) {
+  return (
+    <li className="rounded-2xl border border-[#E4E4E7] bg-[#FAF9F6] p-5">
+      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E07A5F] text-sm font-bold text-white">
+        {number}
+      </span>
+      <h3 className="mt-4 text-base font-semibold text-[#18181B]">{title}</h3>
+      <p className="mt-1.5 text-sm leading-relaxed text-[#71717A]">{text}</p>
+    </li>
+  );
+}
+
+function EmptyState({ title, hint, onClear }: { title: string; hint: string; onClear: () => void }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-[#E4E4E7] bg-white px-6 py-12 text-center">
+      <Search className="mx-auto h-8 w-8 text-[#D4D4D8]" />
+      <p className="mt-3 text-base font-semibold text-[#18181B]">{title}</p>
+      <p className="mt-1 text-sm text-[#71717A]">{hint}</p>
+      <button
+        type="button"
+        onClick={onClear}
+        className="mt-4 text-sm font-semibold text-[#E07A5F] hover:underline"
+      >
+        Clear search
+      </button>
+    </div>
+  );
+}
