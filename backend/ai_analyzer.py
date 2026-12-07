@@ -1,18 +1,50 @@
 """
 Lost and Found Matcher - AI Analysis Module
-Uses SAIA API (OpenAI-compatible) to analyze images and generate item characteristics.
+
+Talks to the SAIA chat-completions API (OpenAI-compatible) to:
+  * read a found/lost item photo and extract colours, brand, marks and other
+    identifying details,
+  * turn a text description into matching keywords,
+  * score how likely a lost report and a found report are the same object.
+
+The module is deliberately defensive: any provider hiccup must degrade to the
+keyword heuristic, never crash a request, and never silently report a 0%
+confidence as if the model had answered.
 """
 
 import os
 import json
 import re
-import requests
-from typing import Optional, Dict, Any
+from typing import Any, Dict, List, Optional
 
-# API Configuration
+import requests
+
+# ==================== API CONFIGURATION ====================
+
 SAIA_API_KEY = os.environ.get("SAIA_API_KEY")
 SAIA_API_URL = os.environ.get("SAIA_API_URL", "https://api.saia.com/v1/chat/completions")
-SAIA_MODEL = os.environ.get("SAIA_MODEL", "gpt-4o-mini")
+
+# Must match the exact model id from your SAIA catalogue. This project uses a
+# DeepSeek "flash" model; if your id differs (for example a different date
+# suffix) set SAIA_MODEL. A wrong id makes every call fail, which previously
+# showed up in the UI as a 0% confidence score.
+SAIA_MODEL = os.environ.get("SAIA_MODEL", "deepseek-v4.1-flash-1017")
+
+# Vision / reasoning models need more time than the old hard-coded 30s.
+try:
+    SAIA_TIMEOUT = float(os.environ.get("SAIA_TIMEOUT", "60"))
+except ValueError:
+    SAIA_TIMEOUT = 60.0
+
+# Optional knobs. Temperature is left unset by default because several
+# reasoning-style models reject an explicit value.
+_MAX_TOKENS = os.environ.get("SAIA_MAX_TOKENS", "")
+SAIA_MAX_TOKENS: Optional[int] = int(_MAX_TOKENS) if _MAX_TOKENS.isdigit() else None
+_TEMPERATURE = os.environ.get("SAIA_TEMPERATURE", "")
+try:
+    SAIA_TEMPERATURE: Optional[float] = float(_TEMPERATURE) if _TEMPERATURE.strip() else None
+except ValueError:
+    SAIA_TEMPERATURE = None
 
 
 def ai_available() -> bool:
@@ -20,191 +52,393 @@ def ai_available() -> bool:
     return bool(SAIA_API_KEY)
 
 
-def get_headers():
-    """Get API headers for SAIA API."""
-    if not SAIA_API_KEY:
-        return None
+def _headers() -> Dict[str, str]:
     return {
         "Authorization": f"Bearer {SAIA_API_KEY}",
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
     }
 
 
-def call_saia_api(messages: list, response_format: Optional[dict] = None) -> Optional[dict]:
-    """
-    Call the SAIA API with the given messages.
-    
-    Args:
-        messages: List of message objects with role and content
-        response_format: Optional response format (e.g., {"type": "json_object"})
-    
-    Returns:
-        The API response as a dictionary, or None if API call fails
-    """
-    headers = get_headers()
-    if not headers:
+def get_headers():
+    """Backwards-compatible accessor: API headers, or None without a key."""
+    return _headers() if SAIA_API_KEY else None
+
+
+def _extract_content(payload: Optional[dict]) -> Optional[str]:
+    """Pull the assistant text out of an OpenAI-style completion payload."""
+    if not isinstance(payload, dict):
         return None
-    
-    payload = {
-        "model": SAIA_MODEL,
-        "messages": messages
-    }
-    
+    choices = payload.get("choices") or []
+    if not choices:
+        return None
+    message = choices[0].get("message") or {}
+    content = message.get("content")
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict):
+                parts.append(str(part.get("text") or ""))
+            elif isinstance(part, str):
+                parts.append(part)
+        content = "".join(parts)
+    if not content:
+        content = message.get("reasoning_content") or ""
+    if not isinstance(content, str):
+        return None
+    content = content.strip()
+    return content or None
+
+
+def _first_object(parsed: Any) -> Optional[dict]:
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        return parsed[0]
+    return None
+
+
+def _parse_json_response(text: Optional[str]) -> Optional[dict]:
+    """Best-effort JSON extraction.
+
+    Models often wrap JSON in ``` fences or add a sentence of reasoning before
+    the object. The old code called json.loads() straight on the raw text, so
+    any wrapper turned a usable answer into a 0% fallback.
+    """
+    if not text:
+        return None
+    candidate = text.strip()
+    fenced = re.search(r"```(?:json)?\s*(.+?)```", candidate, re.DOTALL | re.IGNORECASE)
+    if fenced:
+        candidate = fenced.group(1).strip()
+    try:
+        return _first_object(json.loads(candidate))
+    except (json.JSONDecodeError, TypeError):
+        pass
+    for opener, closer in (("{", "}"), ("[", "]")):
+        start = candidate.find(opener)
+        end = candidate.rfind(closer)
+        if start != -1 and end > start:
+            try:
+                return _first_object(json.loads(candidate[start:end + 1]))
+            except (json.JSONDecodeError, TypeError):
+                continue
+    return None
+
+def call_saia_api(messages: List[dict], response_format: Optional[dict] = None) -> Dict[str, Any]:
+    """Call the SAIA chat-completions endpoint.
+
+    Returns a small result dict so callers can tell *why* a call failed
+    (missing key, HTTP error, empty content) instead of silently scoring 0.
+    """
+    if not SAIA_API_KEY:
+        return {"ok": False, "content": None, "error": "SAIA_API_KEY is not configured", "status": None}
+
+    payload: Dict[str, Any] = {"model": SAIA_MODEL, "messages": messages}
     if response_format:
         payload["response_format"] = response_format
-    
-    try:
-        response = requests.post(SAIA_API_URL, json=payload, headers=headers, timeout=30)
-        response.raise_for_status()
-        result = response.json()
-        return result.get("choices", [{}])[0].get("message", {}).get("content", "")
-    except Exception as e:
-        print(f"SAIA API error: {e}")
-        return None
+    if SAIA_MAX_TOKENS:
+        payload["max_tokens"] = SAIA_MAX_TOKENS
+    if SAIA_TEMPERATURE is not None:
+        payload["temperature"] = SAIA_TEMPERATURE
 
+    def _post(body: Dict[str, Any]):
+        return requests.post(SAIA_API_URL, json=body, headers=_headers(), timeout=SAIA_TIMEOUT)
+
+    try:
+        response = _post(payload)
+        # Some OpenAI-compatible backends (including several DeepSeek hosts)
+        # reject `response_format`. Retry once without it before giving up.
+        if response.status_code == 400 and "response_format" in (response.text or "").lower():
+            payload.pop("response_format", None)
+            response = _post(payload)
+
+        if response.status_code >= 400:
+            return {
+                "ok": False,
+                "content": None,
+                "error": f"HTTP {response.status_code}: {(response.text or '')[:400]}",
+                "status": response.status_code,
+            }
+
+        try:
+            data = response.json()
+        except ValueError:
+            return {"ok": False, "content": None, "error": "Response was not valid JSON", "status": response.status_code}
+
+        content = _extract_content(data)
+        if not content:
+            return {"ok": False, "content": None, "error": "The model returned no message content", "status": response.status_code}
+        return {"ok": True, "content": content, "error": None, "status": response.status_code}
+    except Exception as exc:  # network error, timeout, etc.
+        print(f"SAIA API error: {exc}")
+        return {"ok": False, "content": None, "error": str(exc), "status": None}
+
+
+def _coerce_unit(value: Any, default: float = 0.0) -> float:
+    """Coerce 0.8, "0.8", "80%", 80 or "high" into a clamped 0-1 float."""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        number = float(value)
+    else:
+        raw = str(value)
+        match = re.search(r"-?\d+(?:\.\d+)?", raw)
+        if not match:
+            return default
+        number = float(match.group(0))
+        if "%" in raw:
+            number /= 100.0
+    if 1.0 < number <= 100.0:  # "82" style percentages
+        number /= 100.0
+    return max(0.0, min(1.0, number))
+
+
+def _as_list(value: Any) -> List[str]:
+    """Normalise a value into a clean list of strings."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = re.split(r"[;\n]|,\s*", value)
+        return [part.strip() for part in parts if part.strip()]
+    if isinstance(value, (list, tuple, set)):
+        out: List[str] = []
+        for item in value:
+            if isinstance(item, (dict, list)):
+                text = json.dumps(item, ensure_ascii=False) if item else ""
+            else:
+                text = str(item)
+            text = text.strip()
+            if text:
+                out.append(text)
+        return out
+    text = str(value).strip()
+    return [text] if text else []
+
+
+def _as_text(value: Any, default: str = "unknown") -> str:
+    if isinstance(value, (list, tuple)):
+        joined = ", ".join(str(item).strip() for item in value if str(item).strip())
+        return joined or default
+    if value is None:
+        return default
+    text = str(value).strip()
+    return text or default
+
+def _image_part(image_url: str) -> dict:
+    """OpenAI-style multimodal image part (works for data: and http(s) URLs)."""
+    return {"type": "image_url", "image_url": {"url": image_url}}
+
+
+def _user_message(prompt: str, image_url: Optional[str]) -> dict:
+    """Build a user message, attaching the photo when one is available."""
+    if not image_url:
+        return {"role": "user", "content": prompt}
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": prompt},
+            _image_part(image_url),
+        ],
+    }
+
+
+def _looks_like_image_error(error: Optional[str]) -> bool:
+    if not error:
+        return False
+    lowered = error.lower()
+    return any(
+        word in lowered
+        for word in ("image", "vision", "multimodal", "content type", "unsupported content")
+    )
+
+
+def _failure_note(error: Optional[str]) -> str:
+    if not SAIA_API_KEY:
+        return "AI analysis unavailable: SAIA_API_KEY is not configured."
+    if error:
+        return f"AI analysis failed: {error}"
+    return "AI analysis failed: the model did not return usable JSON."
+
+
+def _normalize_found_analysis(raw: Optional[dict]) -> Dict[str, Any]:
+    """Guarantee the exact shape the frontend expects, whatever the model sent."""
+    raw = raw or {}
+    return {
+        "item_type": _as_text(raw.get("item_type"), "unknown"),
+        "color": _as_text(raw.get("color", raw.get("colour")), "unknown"),
+        "brand": _as_text(raw.get("brand"), "unknown"),
+        "distinctive_features": _as_list(raw.get("distinctive_features")),
+        "condition": _as_text(raw.get("condition"), "unknown"),
+        "material": _as_text(raw.get("material"), "unknown"),
+        "size_estimate": _as_text(raw.get("size_estimate", raw.get("size")), "unknown"),
+        "confidence": _coerce_unit(raw.get("confidence"), 0.0),
+    }
+
+
+def _normalize_lost_analysis(raw: Optional[dict]) -> Dict[str, Any]:
+    raw = raw or {}
+    return {
+        "extracted_keywords": _as_list(raw.get("extracted_keywords")),
+        "item_type": _as_text(raw.get("item_type"), "unknown"),
+        "unique_identifiers": _as_list(raw.get("unique_identifiers")),
+        "color": _as_text(raw.get("color", raw.get("colour")), "unknown"),
+        "brand": _as_text(raw.get("brand"), "unknown"),
+        "location_hint": _as_text(raw.get("location_hint"), "unknown"),
+        "confidence": _coerce_unit(raw.get("confidence"), 0.0),
+    }
 
 def analyze_found_item_image(
     image_url: Optional[str] = None,
     description: str = "",
-    name: str = ""
-) -> Dict[str, Any]:
-    """
-    Analyze a found item image using SAIA API to extract characteristics.
-    
-    Returns a dictionary with:
-    - item_type: The type/category of item
-    - color: Dominant colors
-    - brand: Any visible brand logos
-    - distinctive_features: Notable characteristics
-    - condition: Item condition assessment
-    - confidence: AI confidence score (0-1)
-    """
-    
-    # Build the prompt for image analysis
-    prompt = f"""You are an AI assistant analyzing images of found items for a lost and found system.
-
-Item Information:
-- Name/Description: {name or 'Not provided'}
-- User Description: {description or 'Not provided'}
-
-{'Image URL provided for analysis.' if image_url else 'No image URL provided.'}
-
-Please analyze this found item and return a JSON object with the following structure:
-{{
-    "item_type": "specific category (e.g., 'backpack', 'wallet', 'phone', 'keys', 'umbrella')",
-    "color": "dominant color(s)",
-    "brand": "any visible brand (or 'unknown')",
-    "distinctive_features": ["list of notable characteristics"],
-    "condition": "good/fair/poor/damaged",
-    "material": "primary material if visible",
-    "size_estimate": "small/medium/large/extra-large",
-    "confidence": 0.0-1.0
-}}
-
-Return ONLY valid JSON. Do not include any explanation text before or after the JSON."""
-
-    response = call_saia_api([
-        {"role": "system", "content": "You are an AI assistant that analyzes found items. Always respond with valid JSON."},
-        {"role": "user", "content": prompt}
-    ], {"type": "json_object"})
-    
-    if response:
-        try:
-            result = json.loads(response)
-            return {
-                "success": True,
-                "analysis": result,
-                "model_used": SAIA_MODEL
-            }
-        except json.JSONDecodeError:
-            pass
-
-    # Fallback: Generate mock analysis for local testing
-    return {
-        "success": False,
-        "analysis": {
-            "item_type": "unknown",
-            "color": "unknown",
-            "brand": "unknown",
-            "distinctive_features": ["no image available"],
-            "condition": "unknown",
-            "material": "unknown",
-            "size_estimate": "unknown",
-            "confidence": 0.0
-        },
-        "model_used": SAIA_MODEL,
-        "note": "AI analysis not available - no API key configured"
-    }
-
-
-def analyze_lost_item_description(
-    description: str,
     name: str = "",
-    category: str = ""
+    category: str = "",
 ) -> Dict[str, Any]:
-    """
-    Analyze a lost item description to extract key characteristics for matching.
-    
-    Returns a dictionary with:
-    - extracted_keywords: Important keywords for matching
-    - item_type: Categorized type
-    - unique_identifiers: Distinguishing features
-    - confidence: AI confidence score
-    """
-    
-    prompt = f"""You are an AI assistant helping match lost items with found items.
+    """Analyse a found item, using the photo when one is available.
 
-Lost Item Information:
+    The photo is sent to the model as an OpenAI-style image part, so a
+    vision-capable model can read colours, logos, wear and other details the
+    text description leaves out. Without a photo it falls back to the text.
+    """
+    has_image = bool(image_url and str(image_url).strip())
+
+    prompt = f"""You are an AI assistant analysing a FOUND item for a lost-and-found system.
+
+Reported details:
 - Name: {name or 'Not provided'}
 - Category: {category or 'Not provided'}
 - Description: {description or 'Not provided'}
 
-Extract key characteristics that would help match this lost item with a found item.
-Return a JSON object with:
+{"A photo of the item is attached. Study it carefully." if has_image else "No photo is attached; use the text above."}
+
+Describe only what you can actually see or read in the details. Be specific and
+concrete (exact colours, brand text, logos, scratches, stickers, contents,
+distinctive marks, size cues).
+
+Return ONLY a JSON object with this shape:
 {{
-    "extracted_keywords": ["important keywords for searching"],
-    "item_type": "categorized type",
-    "unique_identifiers": ["distinguishing features"],
-    "color": "mentioned colors",
-    "brand": "mentioned brand if any",
-    "location_hint": "where it might have been lost based on description",
-    "confidence": 0.0-1.0
+    "item_type": "specific object type (e.g. 'leather bifold wallet', 'umbrella')",
+    "color": "dominant colour(s), e.g. 'black with red stitching'",
+    "brand": "brand or logo text you can read, else 'unknown'",
+    "distinctive_features": ["short list of identifying details"],
+    "condition": "new/good/fair/poor/damaged",
+    "material": "primary material if visible, else 'unknown'",
+    "size_estimate": "small/medium/large/extra-large/unknown",
+    "confidence": 0.0
 }}
+`confidence` is your certainty in THIS description (0 = guessing, 1 = clearly
+visible). Do not invent details that are not present."""
 
-Return ONLY valid JSON. Do not include any explanation text."""
+    messages = [
+        {
+            "role": "system",
+            "content": "You are a precise visual inspector for a lost-and-found service. Always answer with a single valid JSON object and no extra text.",
+        },
+        _user_message(prompt, image_url if has_image else None),
+    ]
 
-    response = call_saia_api([
-        {"role": "system", "content": "You are an AI assistant that helps match lost items. Always respond with valid JSON."},
-        {"role": "user", "content": prompt}
-    ], {"type": "json_object"})
-    
-    if response:
-        try:
-            result = json.loads(response)
+    result = call_saia_api(messages, {"type": "json_object"})
+
+    # If the backend cannot accept images, retry once with text only so we
+    # still extract what we can from the typed description.
+    if not result["ok"] and has_image and _looks_like_image_error(result.get("error")):
+        messages[1] = {"role": "user", "content": prompt + "\n\n(No image could be analysed; rely on the text.)"}
+        result = call_saia_api(messages, {"type": "json_object"})
+        has_image = False
+
+    if result["ok"]:
+        parsed = _parse_json_response(result["content"])
+        if parsed is not None:
             return {
                 "success": True,
-                "analysis": result,
-                "model_used": SAIA_MODEL
+                "analysis": _normalize_found_analysis(parsed),
+                "model_used": SAIA_MODEL,
+                "image_analyzed": has_image,
             }
-        except json.JSONDecodeError:
-            pass
 
-    # Fallback analysis
     return {
         "success": False,
-        "analysis": {
-            "extracted_keywords": [name.lower(), category.lower()] if name and category else ["item"],
-            "item_type": category or "unknown",
-            "unique_identifiers": [],
-            "color": "unknown",
-            "brand": "unknown",
-            "location_hint": "unknown",
-            "confidence": 0.0
-        },
+        "analysis": _normalize_found_analysis(None),
         "model_used": SAIA_MODEL,
-        "note": "AI analysis not available - no API key configured"
+        "image_analyzed": False,
+        "note": _failure_note(result.get("error")),
     }
 
+def analyze_lost_item_description(
+    description: str,
+    name: str = "",
+    category: str = "",
+    image_url: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Analyse a lost item report, using its photo too when one is available.
+
+    Returns keywords, item type, unique identifiers, colour, brand and a
+    location hint, all in the shape the frontend expects.
+    """
+    has_image = bool(image_url and str(image_url).strip())
+
+    prompt = f"""You are an AI assistant preparing a LOST item report for matching.
+
+Reported details:
+- Name: {name or 'Not provided'}
+- Category: {category or 'Not provided'}
+- Description: {description or 'Not provided'}
+
+{"A photo of the lost item is attached. Use it to fill in anything the text leaves out." if has_image else "No photo is attached; use the text above."}
+
+Extract the details that will help find a match. Prefer concrete, distinguishing
+facts (colours, brand, model, marks, stickers, contents, size).
+
+Return ONLY a JSON object:
+{{
+    "extracted_keywords": ["concise search keywords"],
+    "item_type": "categorised type",
+    "unique_identifiers": ["distinguishing features"],
+    "color": "colour(s) mentioned or visible",
+    "brand": "brand if mentioned or visible, else 'unknown'",
+    "location_hint": "where it may have been lost, else 'unknown'",
+    "confidence": 0.0
+}}
+`confidence` (0-1) reflects how much reliable detail you had to work with."""
+
+    messages = [
+        {
+            "role": "system",
+            "content": "You are an assistant that prepares lost-item reports for matching. Always answer with a single valid JSON object and no extra text.",
+        },
+        _user_message(prompt, image_url if has_image else None),
+    ]
+
+    result = call_saia_api(messages, {"type": "json_object"})
+
+    if not result["ok"] and has_image and _looks_like_image_error(result.get("error")):
+        messages[1] = {"role": "user", "content": prompt + "\n\n(No image could be analysed; rely on the text.)"}
+        result = call_saia_api(messages, {"type": "json_object"})
+
+    if result["ok"]:
+        parsed = _parse_json_response(result["content"])
+        if parsed is not None:
+            analysis = _normalize_lost_analysis(parsed)
+            # Never leave the keyword list empty: fall back to the basics.
+            if not analysis["extracted_keywords"]:
+                basics = [part for part in (name, category, analysis["item_type"]) if part and part != "unknown"]
+                analysis["extracted_keywords"] = _as_list(basics)
+            return {
+                "success": True,
+                "analysis": analysis,
+                "model_used": SAIA_MODEL,
+                "image_analyzed": has_image,
+            }
+
+    return {
+        "success": False,
+        "analysis": _normalize_lost_analysis({
+            "extracted_keywords": _as_list([name, category]),
+            "item_type": category or "unknown",
+        }),
+        "model_used": SAIA_MODEL,
+        "image_analyzed": False,
+        "note": _failure_note(result.get("error")),
+    }
 
 # ==================== LIGHTWEIGHT MATCHING FALLBACK ====================
 
@@ -279,7 +513,6 @@ def looks_related(lost_item: Dict[str, Any], found_item: Dict[str, Any]) -> bool
         | _analysis_keywords(found_item)
     )
     return bool(lost_words & found_words)
-
 
 def _heuristic_match(found_item: Dict[str, Any], lost_item: Dict[str, Any]) -> Dict[str, Any]:
     """Deterministic comparison used when the AI service is unavailable.
@@ -378,97 +611,160 @@ def score_match_heuristic(
     """
     return _heuristic_match(found_item, lost_item)
 
+def _normalize_match(raw: Optional[dict], found_item: Dict[str, Any], lost_item: Dict[str, Any]) -> Dict[str, Any]:
+    """Guarantee the match shape the API/UI expects, whatever the model sent."""
+    raw = raw or {}
+    score = _coerce_unit(raw.get("match_score", raw.get("score")), 0.0)
+    is_match = raw.get("is_match")
+    if not isinstance(is_match, bool):
+        is_match = score >= 0.55
+    return {
+        "is_match": is_match,
+        "match_score": score,
+        "match_reason": _as_text(raw.get("match_reason", raw.get("reason")), "No reason provided."),
+        "key_similarities": _as_list(raw.get("key_similarities")),
+        "key_differences": _as_list(raw.get("key_differences")),
+        "confidence": _coerce_unit(raw.get("confidence"), score),
+    }
+
 
 def calculate_match_score(
     found_item: Dict[str, Any],
     lost_item: Dict[str, Any]
 ) -> Dict[str, Any]:
+    """Ask the model how likely a found item is the lost item.
+
+    Returns ``{"success", "match", "model_used"}`` where ``match`` holds
+    ``is_match``, ``match_score`` (0-1), ``match_reason``, ``key_similarities``,
+    ``key_differences`` and ``confidence``. If the model cannot be reached the
+    keyword heuristic answers instead, so callers never see a flat 0.0.
     """
-    Calculate how well a found item matches a lost item using AI comparison.
-    
-    Returns:
-    - match_score: 0-1 score
-    - match_reason: Explanation of why they match
-    - confidence: AI confidence in the match
-    """
-    
-    found_analysis = found_item.get("ai_analysis", {})
-    lost_analysis = lost_item.get("ai_analysis", {})
-    
-    prompt = f"""You are an AI assistant matching lost and found items.
+    if not ai_available():
+        return _heuristic_match(found_item, lost_item)
+
+    found_analysis = (found_item.get("ai_analysis") or {}).get("analysis") or {}
+    lost_analysis = (lost_item.get("ai_analysis") or {}).get("analysis") or {}
+
+    prompt = f"""You are an AI assistant deciding whether a FOUND item and a LOST
+item are the same object.
 
 LOST ITEM:
 - Name: {lost_item.get('name', 'Unknown')}
 - Description: {lost_item.get('description', 'N/A')}
 - Category: {lost_item.get('category', 'Unknown')}
 - Location: {lost_item.get('location', 'Unknown')}
-- AI Analysis: {json.dumps(lost_analysis.get('analysis', {}), indent=2)}
+- Extracted details: {json.dumps(lost_analysis, ensure_ascii=False)}
 
 FOUND ITEM:
 - Name: {found_item.get('name', 'Unknown')}
 - Description: {found_item.get('description', 'N/A')}
 - Category: {found_item.get('category', 'Unknown')}
 - Location: {found_item.get('location', 'Unknown')}
-- AI Analysis: {json.dumps(found_analysis.get('analysis', {}), indent=2)}
+- Extracted details: {json.dumps(found_analysis, ensure_ascii=False)}
 
-Compare these items and determine if they could be the same object.
-Return a JSON object with:
+Weigh type/category first, then colour, brand, distinctive features and place.
+Conflicting hard facts (different colour, different brand, different object type)
+must lower the score sharply. Missing details are neutral, not negative.
+
+Return ONLY a JSON object:
 {{
     "is_match": true/false,
-    "match_score": 0.0-1.0,
-    "match_reason": "brief explanation of why they match or don't match",
-    "key_similarities": ["list of matching characteristics"],
-    "key_differences": ["list of differences"],
-    "confidence": 0.0-1.0
+    "match_score": 0.0,
+    "match_reason": "one or two sentences explaining the decision",
+    "key_similarities": ["matching characteristics"],
+    "key_differences": ["conflicting characteristics"],
+    "confidence": 0.0
 }}
+`match_score` and `confidence` are between 0 and 1."""
 
-Return ONLY valid JSON."""
-
-    response = call_saia_api([
-        {"role": "system", "content": "You are an AI assistant that matches lost and found items. Always respond with valid JSON."},
-        {"role": "user", "content": prompt}
+    result = call_saia_api([
+        {
+            "role": "system",
+            "content": "You are a careful matching assistant for a lost-and-found service. Always answer with a single valid JSON object and no extra text.",
+        },
+        {"role": "user", "content": prompt},
     ], {"type": "json_object"})
-    
-    if response:
-        try:
-            result = json.loads(response)
+
+    if result["ok"]:
+        parsed = _parse_json_response(result["content"])
+        if parsed is not None:
             return {
                 "success": True,
-                "match": result,
-                "model_used": SAIA_MODEL
+                "match": _normalize_match(parsed, found_item, lost_item),
+                "model_used": SAIA_MODEL,
             }
-        except json.JSONDecodeError:
-            pass
 
-    # Fallback matching logic: no API key, API outage or malformed AI response.
-    # The keyword heuristic keeps the matcher useful without an API key instead
-    # of returning a flat 0.0 for every pair.
-    return _heuristic_match(found_item, lost_item)
+    # API outage, bad model id or unparseable answer: keep the app useful with
+    # the deterministic heuristic instead of reporting a 0% score.
+    fallback = _heuristic_match(found_item, lost_item)
+    fallback["note"] = _failure_note(result.get("error"))
+    return fallback
+
+def _analysis_usable(item: Dict[str, Any]) -> bool:
+    """Whether a stored analysis is worth keeping.
+
+    A failed or zero-confidence analysis used to be cached forever, so a single
+    bad API call (wrong model id, outage) meant that item could never be
+    re-analysed. Only successful, non-zero results are now treated as final.
+    """
+    analysis = item.get("ai_analysis")
+    if not isinstance(analysis, dict) or not analysis.get("success"):
+        return False
+    details = analysis.get("analysis")
+    if not isinstance(details, dict) or not details:
+        return False
+    return _coerce_unit(details.get("confidence"), 0.0) > 0.0
 
 
 def get_or_analyze_found_item(found_item: Dict[str, Any]) -> Dict[str, Any]:
-    """Get existing AI analysis or perform new analysis on a found item."""
-    if found_item.get("ai_analysis") and found_item["ai_analysis"].get("analysis"):
+    """Return the found item with a stored analysis, re-analysing if unusable."""
+    if _analysis_usable(found_item):
         return found_item
-    
-    image_url = found_item.get("image_url")
-    description = found_item.get("description", "")
-    name = found_item.get("name", "")
-    
-    analysis = analyze_found_item_image(image_url, description, name)
+
+    analysis = analyze_found_item_image(
+        image_url=found_item.get("image_url"),
+        description=found_item.get("description", ""),
+        name=found_item.get("name", ""),
+        category=found_item.get("category", ""),
+    )
     found_item["ai_analysis"] = analysis
     return found_item
 
 
 def get_or_analyze_lost_item(lost_item: Dict[str, Any]) -> Dict[str, Any]:
-    """Get existing AI analysis or perform new analysis on a lost item."""
-    if lost_item.get("ai_analysis") and lost_item["ai_analysis"].get("analysis"):
+    """Return the lost item with a stored analysis, re-analysing if unusable."""
+    if _analysis_usable(lost_item):
         return lost_item
-    
-    description = lost_item.get("description", "")
-    name = lost_item.get("name", "")
-    category = lost_item.get("category", "")
-    
-    analysis = analyze_lost_item_description(description, name, category)
+
+    analysis = analyze_lost_item_description(
+        description=lost_item.get("description", ""),
+        name=lost_item.get("name", ""),
+        category=lost_item.get("category", ""),
+        image_url=lost_item.get("image_url"),
+    )
     lost_item["ai_analysis"] = analysis
     return lost_item
+
+
+def __main__demo() -> None:  # pragma: no cover - manual smoke test
+    """Print a quick summary so `python ai_analyzer.py` can verify config."""
+    print(f"SAIA model:  {SAIA_MODEL}")
+    print(f"SAIA url:    {SAIA_API_URL}")
+    print(f"API key set: {bool(SAIA_API_KEY)}")
+    score = score_match_heuristic(
+        {"name": "Black leather wallet", "category": "Wallet/ID", "location": "Library", "description": "Bifold with red stitching"},
+        {"name": "Leather wallet", "category": "Wallet/ID", "location": "Library", "description": "Black wallet, red stitching, no cash"},
+    )
+    print("Heuristic score:", json.dumps(score["match"], indent=2))
+
+
+if __name__ == "__main__":  # pragma: no cover
+    __main__demo()
+
+
+
+
+
+
+
+

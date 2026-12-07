@@ -52,6 +52,43 @@ def _safe_analysis(func, *args, **kwargs):
         return None
 
 
+def _store_analysis(item):
+    """Persist a refreshed ai_analysis back into the JSON database.
+
+    Re-analysis is expensive (one API call per item), so a result that changed
+    is written back instead of being recomputed on every request.
+    """
+    item_id = item.get("id")
+    if not item_id:
+        return
+
+    db = read_db()
+    for key in ("found_items", "lost_items"):
+        for stored in db.get(key, []):
+            if stored.get("id") == item_id:
+                stored["ai_analysis"] = item.get("ai_analysis", {})
+                write_db(db)
+                return
+
+
+def _ensure_analysis(func, item):
+    """Return the item with a usable analysis, saving only real changes.
+
+    `func` is get_or_analyze_found_item/get_or_analyze_lost_item, which re-runs
+    the analysis when the stored one failed. Failed analyses are deliberately
+    retried, so the write-back has to be conditional to avoid pointless disk
+    churn on every read.
+    """
+    before = json.dumps(item.get("ai_analysis") or {}, sort_keys=True, default=str)
+    updated = _safe_analysis(func, item) or item
+    after = json.dumps(updated.get("ai_analysis") or {}, sort_keys=True, default=str)
+
+    if after != before:
+        _store_analysis(updated)
+
+    return updated
+
+
 @app.route("/api/health", methods=["GET"])
 def health_check():
     """Health check endpoint."""
@@ -111,7 +148,8 @@ def create_found_item():
         analyze_found_item_image,
         image_url=item.get("image_url"),
         description=item.get("description", ""),
-        name=item.get("name", "")
+        name=item.get("name", ""),
+        category=item.get("category", "")
     )
     if analysis:
         item["ai_analysis"] = analysis
@@ -135,7 +173,7 @@ def get_found_item(item_id):
         return jsonify({"error": "Item not found"}), 404
     
     # Ensure AI analysis exists
-    item = _safe_analysis(get_or_analyze_found_item, item) or item
+    item = _ensure_analysis(get_or_analyze_found_item, item)
     
     return jsonify({"item": item})
 
@@ -151,7 +189,8 @@ def analyze_found_item(item_id):
         analyze_found_item_image,
         image_url=item.get("image_url"),
         description=item.get("description", ""),
-        name=item.get("name", "")
+        name=item.get("name", ""),
+        category=item.get("category", "")
     )
     if analysis is None:
         return jsonify({"error": "AI analysis failed"}), 500
@@ -209,12 +248,15 @@ def create_lost_item():
         status=data.get("status", "unclaimed")
     )
     
-    # Perform AI analysis on the lost item (never fatal for the request).
+    # Perform AI analysis on the lost item (never fatal for the request). The
+    # photo is passed along when the reporter attached one, so the model can
+    # read details the text leaves out.
     analysis = _safe_analysis(
         analyze_lost_item_description,
         description=item.get("description", ""),
         name=item.get("name", ""),
-        category=item.get("category", "")
+        category=item.get("category", ""),
+        image_url=item.get("image_url")
     )
     if analysis:
         item["ai_analysis"] = analysis
@@ -238,7 +280,7 @@ def get_lost_item(item_id):
         return jsonify({"error": "Item not found"}), 404
     
     # Ensure AI analysis exists
-    item = _safe_analysis(get_or_analyze_lost_item, item) or item
+    item = _ensure_analysis(get_or_analyze_lost_item, item)
     
     return jsonify({"item": item})
 
@@ -254,7 +296,8 @@ def analyze_lost_item(item_id):
         analyze_lost_item_description,
         description=item.get("description", ""),
         name=item.get("name", ""),
-        category=item.get("category", "")
+        category=item.get("category", ""),
+        image_url=item.get("image_url")
     )
     if analysis is None:
         return jsonify({"error": "AI analysis failed"}), 500
@@ -295,7 +338,11 @@ def find_matches():
     lost_item = get_item_by_id(lost_id)
     if not lost_item:
         return jsonify({"error": "Lost item not found"}), 404
-    
+
+    # Make sure the lost report has usable extracted details to compare
+    # against. A stored failure is retried here instead of being reused.
+    lost_item = _ensure_analysis(get_or_analyze_lost_item, lost_item)
+
     # Get found items to compare against
     if found_id:
         found_items = [get_item_by_id(found_id)]
@@ -312,6 +359,12 @@ def find_matches():
             and (item.get("location", "").lower() == lost_location or not lost_location)
             and (item.get("category", "").lower() == lost_category or not lost_category)
         ]
+
+    # A stored failure means the photo was never actually read, which would hide
+    # colours and marks from the comparison, so refresh those before scoring.
+    found_items = [
+        _ensure_analysis(get_or_analyze_found_item, item) for item in found_items
+    ]
     
     # Perform AI matching for each found item
     matches = []
@@ -355,6 +408,10 @@ def find_all_matches():
     lost_item = get_item_by_id(lost_id)
     if not lost_item:
         return jsonify({"error": "Lost item not found"}), 404
+    
+    # Make sure the lost report has usable extracted details to compare
+    # against. A stored failure is retried here instead of being reused.
+    lost_item = _ensure_analysis(get_or_analyze_lost_item, lost_item)
     
     # Get all unclaimed found items
     found_items = [

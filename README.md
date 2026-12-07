@@ -182,15 +182,38 @@ PUT /api/items/:id/status
 
 ## AI Analysis
 
-The application uses SAIA API (OpenAI-compatible) for:
+The application uses the SAIA API (OpenAI-compatible chat completions) for:
 
-1. **Image Analysis**: Extracts item characteristics from photos
-2. **Description Analysis**: Identifies key information from text descriptions
-3. **Matching**: Calculates match scores between lost and found items
+1. **Image Analysis**: the uploaded photo is sent to the model as an
+   OpenAI-style `image_url` content part, so colours, brands, logos and marks are
+   read from the picture itself (the camera captures a JPEG `data:` URL).
+2. **Description Analysis**: identifies keywords and distinguishing details.
+3. **Matching**: calculates a 0-1 match score plus a written reason.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SAIA_API_KEY` | – | Enables AI calls. Without it the keyword fallback is used. |
+| `SAIA_API_URL` | `https://api.saia.com/v1/chat/completions` | Chat-completions endpoint. |
+| `SAIA_MODEL` | `deepseek-v4.1-flash-1017` | **Must match a model id in your SAIA catalogue.** |
+| `SAIA_TIMEOUT` | `60` | Request timeout in seconds (vision calls are slow). |
+| `SAIA_MAX_TOKENS` | unset | Optional `max_tokens` for the request. |
+| `SAIA_TEMPERATURE` | unset | Optional; some reasoning models reject an explicit value. |
+
+A wrong `SAIA_MODEL` (or URL) makes every call fail. When that happens the app
+falls back to the keyword matcher and shows the failure reason in the UI instead
+of a silent `0%`. Failed analyses are **not** cached, so correcting the model id
+and reloading the page is enough to re-run them: any read or match request
+re-analyses an item whose stored analysis failed (zero confidence) and writes the
+fresh result back to the database only if it actually changed.
+
+The failure reason (`ai_analysis.note`) is shown under the AI analysis card on
+the results page, so an empty or low-confidence analysis can always be traced to
+its cause (missing key, HTTP error, unsupported model).
 
 ### Without API Key
 
-If no API key is provided, the system uses mock/fallback analysis with basic keyword extraction.
+If no API key is provided, the system uses a keyword heuristic (category, place
+and wording overlap) for both analysis and matching, so the app stays usable.
 
 ## Database
 
@@ -261,9 +284,12 @@ That message means an API call received an HTML page instead of JSON. Two causes
 - Local development only: set `VITE_API_URL=http://localhost:5000`
 
 ### Backend (backend/.env)
-- `SAIA_API_KEY` - SAIA API key (optional)
+- `SAIA_API_KEY` - SAIA API key (optional, without it the keyword fallback is used)
 - `SAIA_API_URL` - SAIA API endpoint URL (default: https://api.saia.com/v1/chat/completions)
-- `SAIA_MODEL` - Model to use (default: gpt-4o-mini)
+- `SAIA_MODEL` - Model id, must exist in your SAIA catalogue (default: deepseek-v4.1-flash-1017)
+- `SAIA_TIMEOUT` - Request timeout in seconds (default: 60)
+- `SAIA_MAX_TOKENS` - Optional `max_tokens` for AI requests (default: unset)
+- `SAIA_TEMPERATURE` - Optional temperature for AI requests (default: unset)
 - `PORT` - Server port (default: 5000)
 - `FLASK_DEBUG` - Enable debug mode (default: false)
 
@@ -276,6 +302,10 @@ That message means an API call received an HTML page instead of JSON. Two causes
 ### AI analysis not working
 - Verify your SAIA API key is set correctly
 - Check that the API key has the necessary permissions
+- Check `SAIA_MODEL` against your SAIA catalogue: an unknown model id makes every
+  call fail, and the app then falls back to the keyword matcher
+- The AI analysis card on the results page shows the exact failure reason
+  (HTTP status, timeout, unsupported image input) when a call fails
 
 ### No matches found
 - Check that items have been reported to the database

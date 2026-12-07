@@ -23,3 +23,10 @@ services:
         value: false
       - key: SAIA_API_KEY
         sync: false
+      # Optional: must match a model id in your SAIA catalogue, otherwise every
+      # AI call fails and the app falls back to keyword matching. Set it in the
+      # Render dashboard rather than committing a value here.
+      - key: SAIA_MODEL
+        sync: false
+      - key: SAIA_TIMEOUT
+        value: 60

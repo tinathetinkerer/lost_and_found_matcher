@@ -187,6 +187,11 @@ function ResultsPage() {
                 label="Confidence"
                 value={formatScore(item.ai_analysis.analysis.confidence)}
               />
+              {item.ai_analysis.note ? (
+                <p className="rounded-xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">
+                  {item.ai_analysis.note}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
         ) : null}
