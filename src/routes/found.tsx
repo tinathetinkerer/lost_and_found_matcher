@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { NavBar } from "@/components/NavBar";
+import { CameraCapture } from "@/components/CameraCapture";
 import { useCategories } from "@/hooks/use-categories";
 import { createFoundItem } from "@/lib/lost-found-api";
 import { Loader2, Camera, MapPin, Tag, Info } from "lucide-react";
@@ -239,22 +240,22 @@ function FoundItemReport() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="image_url">
+                  <Label>
                     <span className="flex items-center gap-2">
                       <Camera className="h-4 w-4" />
-                      Image URL (optional)
+                      Photo (optional)
                     </span>
                   </Label>
-                  <Input
-                    id="image_url"
-                    name="image_url"
+                  <CameraCapture
                     value={values.image_url}
-                    onChange={handleChange("image_url")}
-                    placeholder="https://example.com/photo.jpg"
+                    onChange={(dataUrl) =>
+                      setValues((previous) => ({ ...previous, image_url: dataUrl }))
+                    }
                     disabled={isSubmitting}
                   />
                   <p className="text-xs text-muted-foreground">
-                    A photo link helps the AI describe and match the item more accurately.
+                    Take a photo of the item right now with your camera. The AI uses it to
+                    describe and match the item more accurately.
                   </p>
                 </div>
 

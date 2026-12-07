@@ -11,9 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DemoRouteImport } from './routes/demo'
-import { Route as NetworkRouteImport } from './routes/network'
 import { Route as FoundRouteImport } from './routes/found'
 import { Route as LostRouteImport } from './routes/lost'
+import { Route as NetworkRouteImport } from './routes/network'
 import { Route as ResultsRouteImport } from './routes/results'
 
 const IndexRoute = IndexRouteImport.update({
@@ -26,11 +26,6 @@ const DemoRoute = DemoRouteImport.update({
   path: '/demo',
   getParentRoute: () => rootRouteImport,
 } as any)
-const NetworkRoute = NetworkRouteImport.update({
-  id: '/network',
-  path: '/network',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const FoundRoute = FoundRouteImport.update({
   id: '/found',
   path: '/found',
@@ -41,51 +36,56 @@ const LostRoute = LostRouteImport.update({
   path: '/lost',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NetworkRoute = NetworkRouteImport.update({
+  id: '/network',
+  path: '/network',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResultsRoute = ResultsRouteImport.update({
-  id: '/results/$id',
-  path: '/results/$id',
+  id: '/results',
+  path: '/results',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/demo': typeof DemoRoute
-  '/network': typeof NetworkRoute
   '/found': typeof FoundRoute
   '/lost': typeof LostRoute
-  '/results/$id': typeof ResultsRoute
+  '/network': typeof NetworkRoute
+  '/results': typeof ResultsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/demo': typeof DemoRoute
-  '/network': typeof NetworkRoute
   '/found': typeof FoundRoute
   '/lost': typeof LostRoute
-  '/results/$id': typeof ResultsRoute
+  '/network': typeof NetworkRoute
+  '/results': typeof ResultsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/demo': typeof DemoRoute
-  '/network': typeof NetworkRoute
   '/found': typeof FoundRoute
   '/lost': typeof LostRoute
-  '/results/$id': typeof ResultsRoute
+  '/network': typeof NetworkRoute
+  '/results': typeof ResultsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/demo' | '/network' | '/found' | '/lost' | '/results/$id'
+  fullPaths: '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/demo' | '/network' | '/found' | '/lost' | '/results/$id'
-  id: '__root__' | '/' | '/demo' | '/network' | '/found' | '/lost' | '/results/$id'
+  to: '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
+  id: '__root__' | '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DemoRoute: typeof DemoRoute
-  NetworkRoute: typeof NetworkRoute
   FoundRoute: typeof FoundRoute
   LostRoute: typeof LostRoute
+  NetworkRoute: typeof NetworkRoute
   ResultsRoute: typeof ResultsRoute
 }
 
@@ -105,13 +105,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DemoRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/network': {
-      id: '/network'
-      path: '/network'
-      fullPath: '/network'
-      preLoaderRoute: typeof NetworkRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/found': {
       id: '/found'
       path: '/found'
@@ -126,10 +119,17 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LostRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/results/$id': {
-      id: '/results/$id'
-      path: '/results/$id'
-      fullPath: '/results/$id'
+    '/network': {
+      id: '/network'
+      path: '/network'
+      fullPath: '/network'
+      preLoaderRoute: typeof NetworkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/results': {
+      id: '/results'
+      path: '/results'
+      fullPath: '/results'
       preLoaderRoute: typeof ResultsRouteImport
       parentRoute: typeof rootRouteImport
     }
@@ -139,19 +139,11 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DemoRoute: DemoRoute,
-  NetworkRoute: NetworkRoute,
   FoundRoute: FoundRoute,
   LostRoute: LostRoute,
+  NetworkRoute: NetworkRoute,
   ResultsRoute: ResultsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-
-declare module '@tanstack/react-router' {
-  interface Register {
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

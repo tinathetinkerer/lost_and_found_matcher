@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2, Search, MapPin, Tag, Info, CheckCircle, XCircle, AlertCircle } from "lucide-react";
 import { getLostItemById, findAllMatches, updateItemStatus, MatchResult, FoundItem, LostItem } from "@/lib/lost-found-api";
 
-export const Route = createFileRoute("/results/$id")({
+export const Route = createFileRoute("/results")({
   component: ResultsPage,
   loader: async ({ params }) => {
     const item = await getLostItemById(params.id);

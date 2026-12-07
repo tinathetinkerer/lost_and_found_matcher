@@ -5,7 +5,6 @@ import {
   createRootRouteWithContext,
   useRouter,
   HeadContent,
-  Scripts,
 } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 
@@ -103,17 +102,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// This app is a client-only SPA: index.html owns the real <html>/<head>/<body>
+// document and React mounts into <div id="root">. This shell must therefore render
+// only app content — never <html>/<head>/<body>. React DOM treats those three as
+// document singletons and adopts the *real* ones into the fiber tree, while the
+// React root's container stays #root. That mismatch makes React's event-dispatch
+// container walk (#root -> body -> #root -> ...) loop forever on every
+// `selectionchange` event, freezing the page as soon as you type into any input.
+// <HeadContent /> emits <title>/<meta>/<link> tags, which React 19 hoists into the
+// document head on its own.
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
+    <>
+      <HeadContent />
+      {children}
+    </>
   );
 }
 
