@@ -85,7 +85,7 @@ Item Information:
 {'Image URL provided for analysis.' if image_url else 'No image URL provided.'}
 
 Please analyze this found item and return a JSON object with the following structure:
-{
+{{
     "item_type": "specific category (e.g., 'backpack', 'wallet', 'phone', 'keys', 'umbrella')",
     "color": "dominant color(s)",
     "brand": "any visible brand (or 'unknown')",
@@ -94,7 +94,7 @@ Please analyze this found item and return a JSON object with the following struc
     "material": "primary material if visible",
     "size_estimate": "small/medium/large/extra-large",
     "confidence": 0.0-1.0
-}
+}}
 
 Return ONLY valid JSON. Do not include any explanation text before or after the JSON."""
 
@@ -156,7 +156,7 @@ Lost Item Information:
 
 Extract key characteristics that would help match this lost item with a found item.
 Return a JSON object with:
-{
+{{
     "extracted_keywords": ["important keywords for searching"],
     "item_type": "categorized type",
     "unique_identifiers": ["distinguishing features"],
@@ -164,7 +164,7 @@ Return a JSON object with:
     "brand": "mentioned brand if any",
     "location_hint": "where it might have been lost based on description",
     "confidence": 0.0-1.0
-}
+}}
 
 Return ONLY valid JSON. Do not include any explanation text."""
 
@@ -235,14 +235,14 @@ FOUND ITEM:
 
 Compare these items and determine if they could be the same object.
 Return a JSON object with:
-{
+{{
     "is_match": true/false,
     "match_score": 0.0-1.0,
     "match_reason": "brief explanation of why they match or don't match",
     "key_similarities": ["list of matching characteristics"],
     "key_differences": ["list of differences"],
     "confidence": 0.0-1.0
-}
+}}
 
 Return ONLY valid JSON."""
 

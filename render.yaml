@@ -1,34 +1,21 @@
 # Lost and Found Matcher - Render Configuration
+#
+# ONE Python web service serves both the built React app (dist/) and the
+# Flask API (/api/*). The frontend therefore calls its own origin, so there is
+# no VITE_API_URL to keep in sync and no CORS host mismatch.
+#
+# Do NOT define VITE_API_URL here (or in the Render dashboard): a stale value
+# bakes a wrong API host into the bundle at build time and every API call then
+# returns an HTML error page instead of JSON.
 services:
-  # Frontend - Static Site (TanStack Start)
   - type: web
     name: lost-and-found-matcher
-    env: static
-    region: ohio
-    plan: free
-    buildCommand: npm install && npm run build
-    staticPublishPath: ./dist
-    rootDir: .
-    indexFile: index.html
-    routes:
-      - path: /*
-        rewrite: /index.html
-    envVars:
-      - key: VITE_API_URL
-        sync: false
-        value: https://lost-and-found-matcher-api.onrender.com
-      - key: VITE_API_HOST
-        sync: false
-        value: https://lost-and-found-matcher-api.onrender.com
-
-  # Backend API - Python Flask (for AI features)
-  - type: web
-    name: lost-and-found-matcher-api
     env: python
     region: ohio
     plan: free
-    buildCommand: pip install -r backend/requirements.txt
+    buildCommand: npm install && npm run build && pip install -r backend/requirements.txt
     startCommand: cd backend && python server.py
+    healthCheckPath: /api/health
     envVars:
       - key: PORT
         value: 5000
@@ -36,4 +23,3 @@ services:
         value: false
       - key: SAIA_API_KEY
         sync: false
-    healthCheckPath: /api/health

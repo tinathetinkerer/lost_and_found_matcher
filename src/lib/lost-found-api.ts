@@ -11,6 +11,34 @@ const API_BASE_URL =
   (typeof process !== "undefined" && process.env ? process.env["VITE_API_URL"] : undefined) ||
   (typeof window !== "undefined" ? window.location.origin : "http://localhost:5000");
 
+/**
+ * Read a JSON response body without exploding on an HTML error page.
+ *
+ * A misrouted request (wrong API URL, service down, SPA fallback catching
+ * /api/*) answers with `<!doctype html>`, and response.json() then throws the
+ * useless "Unexpected token '<'" error that hides the real problem.
+ */
+async function readJson<T>(response: Response, fallbackMessage: string): Promise<T> {
+  const text = await response.text();
+
+  if (!text) {
+    if (!response.ok) {
+      throw new Error(`${fallbackMessage} (HTTP ${response.status})`);
+    }
+    return {} as T;
+  }
+
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(
+      `${fallbackMessage}: the API returned a non-JSON response (HTTP ${response.status}). ` +
+        `Check that the backend is running and that VITE_API_URL points to it.`,
+    );
+  }
+}
+
+
 export interface FoundItem {
   id: string;
   name: string;
@@ -95,7 +123,13 @@ export async function getFoundItems(params?: {
   }
 
   const response = await fetch(url.toString());
-  const data = await response.json();
+  const data = await readJson<{ items?: FoundItem[]; error?: string }>(
+    response,
+    "Failed to load found items",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load found items");
+  }
   return data.items || [];
 }
 
@@ -114,7 +148,10 @@ export async function createFoundItem(data: {
     body: JSON.stringify(data),
   });
 
-  const result = await response.json();
+  const result = await readJson<{ item: FoundItem; error?: string }>(
+    response,
+    "Failed to create found item",
+  );
   if (!response.ok) {
     throw new Error(result.error || "Failed to create found item");
   }
@@ -123,7 +160,13 @@ export async function createFoundItem(data: {
 
 export async function getFoundItemById(id: string): Promise<FoundItem> {
   const response = await fetch(`${API_BASE_URL}/api/found-items/${id}`);
-  const data = await response.json();
+  const data = await readJson<{ item: FoundItem; error?: string }>(
+    response,
+    "Failed to load found item",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load found item");
+  }
   return data.item;
 }
 
@@ -131,7 +174,13 @@ export async function analyzeFoundItem(id: string): Promise<FoundItem> {
   const response = await fetch(`${API_BASE_URL}/api/found-items/${id}/analyze`, {
     method: "POST",
   });
-  const data = await response.json();
+  const data = await readJson<{ item: FoundItem; error?: string }>(
+    response,
+    "Failed to analyze found item",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to analyze found item");
+  }
   return data.item;
 }
 
@@ -150,7 +199,13 @@ export async function getLostItems(params?: {
   }
 
   const response = await fetch(url.toString());
-  const data = await response.json();
+  const data = await readJson<{ items?: LostItem[]; error?: string }>(
+    response,
+    "Failed to load lost items",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load lost items");
+  }
   return data.items || [];
 }
 
@@ -169,7 +224,10 @@ export async function createLostItem(data: {
     body: JSON.stringify(data),
   });
 
-  const result = await response.json();
+  const result = await readJson<{ item: LostItem; error?: string }>(
+    response,
+    "Failed to create lost item",
+  );
   if (!response.ok) {
     throw new Error(result.error || "Failed to create lost item");
   }
@@ -178,7 +236,13 @@ export async function createLostItem(data: {
 
 export async function getLostItemById(id: string): Promise<LostItem> {
   const response = await fetch(`${API_BASE_URL}/api/lost-items/${id}`);
-  const data = await response.json();
+  const data = await readJson<{ item: LostItem; error?: string }>(
+    response,
+    "Failed to load lost item",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load lost item");
+  }
   return data.item;
 }
 
@@ -186,7 +250,13 @@ export async function analyzeLostItem(id: string): Promise<LostItem> {
   const response = await fetch(`${API_BASE_URL}/api/lost-items/${id}/analyze`, {
     method: "POST",
   });
-  const data = await response.json();
+  const data = await readJson<{ item: LostItem; error?: string }>(
+    response,
+    "Failed to analyze lost item",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to analyze lost item");
+  }
   return data.item;
 }
 
@@ -199,7 +269,13 @@ export async function findMatches(lostItemId: string, foundItemId?: string): Pro
     body: JSON.stringify({ lost_item_id: lostItemId, found_item_id: foundItemId }),
   });
 
-  const data = await response.json();
+  const data = await readJson<{ matches?: MatchResult[]; error?: string }>(
+    response,
+    "Failed to find matches",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to find matches");
+  }
   return data.matches || [];
 }
 
@@ -210,7 +286,13 @@ export async function findAllMatches(lostItemId: string): Promise<MatchResult[]>
     body: JSON.stringify({ lost_item_id: lostItemId }),
   });
 
-  const data = await response.json();
+  const data = await readJson<{ matches?: MatchResult[]; error?: string }>(
+    response,
+    "Failed to find matches",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to find matches");
+  }
   return data.matches || [];
 }
 
@@ -232,7 +314,13 @@ export async function updateItemStatus(itemId: string, status: string): Promise<
 
 export async function getCategories(): Promise<string[]> {
   const response = await fetch(`${API_BASE_URL}/api/categories`);
-  const data = await response.json();
+  const data = await readJson<{ categories?: string[]; error?: string }>(
+    response,
+    "Failed to load categories",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load categories");
+  }
   return data.categories || [];
 }
 

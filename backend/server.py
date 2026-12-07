@@ -8,6 +8,7 @@ import json
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from werkzeug.exceptions import HTTPException
 
 # Import backend modules
 from lost_found_db import (
@@ -32,6 +33,22 @@ CATEGORIES = [
     "Electronics", "Wallet/ID", "Clothing", "Keys", "Umbrella",
     "Bags/Backpacks", "Jewelry", "Documents", "Other"
 ]
+
+
+def _safe_analysis(func, *args, **kwargs):
+    """Run an AI analysis step without ever failing the whole request.
+
+    The AI layer talks to an external service and builds prompts dynamically,
+    so a bug or outage there must not turn a successful report into a 500.
+    Returns None when the step fails.
+    """
+    try:
+        return func(*args, **kwargs)
+    except Exception:
+        app.logger.exception(
+            "AI analysis step failed: %s", getattr(func, "__name__", repr(func))
+        )
+        return None
 
 
 @app.route("/api/health", methods=["GET"])
@@ -87,13 +104,16 @@ def create_found_item():
         status=data.get("status", "unclaimed")
     )
     
-    # Perform AI analysis on the found item
-    analysis = analyze_found_item_image(
+    # Perform AI analysis on the found item. This must never fail the report:
+    # the item is already saved and the client needs a JSON response.
+    analysis = _safe_analysis(
+        analyze_found_item_image,
         image_url=item.get("image_url"),
         description=item.get("description", ""),
         name=item.get("name", "")
     )
-    item["ai_analysis"] = analysis
+    if analysis:
+        item["ai_analysis"] = analysis
     
     # Update the item with analysis
     db = read_db()
@@ -114,7 +134,7 @@ def get_found_item(item_id):
         return jsonify({"error": "Item not found"}), 404
     
     # Ensure AI analysis exists
-    item = get_or_analyze_found_item(item)
+    item = _safe_analysis(get_or_analyze_found_item, item) or item
     
     return jsonify({"item": item})
 
@@ -126,11 +146,14 @@ def analyze_found_item(item_id):
     if not item:
         return jsonify({"error": "Item not found"}), 404
     
-    analysis = analyze_found_item_image(
+    analysis = _safe_analysis(
+        analyze_found_item_image,
         image_url=item.get("image_url"),
         description=item.get("description", ""),
         name=item.get("name", "")
     )
+    if analysis is None:
+        return jsonify({"error": "AI analysis failed"}), 500
     item["ai_analysis"] = analysis
     
     # Update the item
@@ -185,13 +208,15 @@ def create_lost_item():
         status=data.get("status", "unclaimed")
     )
     
-    # Perform AI analysis on the lost item
-    analysis = analyze_lost_item_description(
+    # Perform AI analysis on the lost item (never fatal for the request).
+    analysis = _safe_analysis(
+        analyze_lost_item_description,
         description=item.get("description", ""),
         name=item.get("name", ""),
         category=item.get("category", "")
     )
-    item["ai_analysis"] = analysis
+    if analysis:
+        item["ai_analysis"] = analysis
     
     # Update the item with analysis
     db = read_db()
@@ -212,7 +237,7 @@ def get_lost_item(item_id):
         return jsonify({"error": "Item not found"}), 404
     
     # Ensure AI analysis exists
-    item = get_or_analyze_lost_item(item)
+    item = _safe_analysis(get_or_analyze_lost_item, item) or item
     
     return jsonify({"item": item})
 
@@ -224,11 +249,14 @@ def analyze_lost_item(item_id):
     if not item:
         return jsonify({"error": "Item not found"}), 404
     
-    analysis = analyze_lost_item_description(
+    analysis = _safe_analysis(
+        analyze_lost_item_description,
         description=item.get("description", ""),
         name=item.get("name", ""),
         category=item.get("category", "")
     )
+    if analysis is None:
+        return jsonify({"error": "AI analysis failed"}), 500
     item["ai_analysis"] = analysis
     
     # Update the item
@@ -287,8 +315,10 @@ def find_matches():
     # Perform AI matching for each found item
     matches = []
     for found_item in found_items:
-        match_result = calculate_match_score(found_item, lost_item)
-        
+        match_result = _safe_analysis(calculate_match_score, found_item, lost_item)
+        if not match_result:
+            continue
+
         if match_result.get("match", {}).get("is_match", False) or match_result.get("match", {}).get("match_score", 0) > 0.3:
             matches.append({
                 "found_item": found_item,
@@ -334,8 +364,10 @@ def find_all_matches():
     # Perform AI matching
     matches = []
     for found_item in found_items:
-        match_result = calculate_match_score(found_item, lost_item)
-        
+        match_result = _safe_analysis(calculate_match_score, found_item, lost_item)
+        if not match_result:
+            continue
+
         if match_result.get("match", {}).get("is_match", False) or match_result.get("match", {}).get("match_score", 0) > 0.25:
             matches.append({
                 "found_item": found_item,
@@ -438,6 +470,27 @@ def not_found(error):
     if os.path.splitext(request.path)[1].lower() in ASSET_EXTENSIONS:
         return jsonify({"error": "Not found"}), 404
     return _send_spa_index()
+
+
+@app.errorhandler(HTTPException)
+def handle_http_exception(error):
+    """Return JSON (never HTML) for HTTP errors raised on API routes.
+
+    Clients call response.json() on API responses; an HTML error page makes
+    that throw "Unexpected token '<'" and hides the real problem.
+    """
+    if request.path.startswith("/api/"):
+        return jsonify({"error": error.description, "status": error.code}), error.code
+    return error
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(error):
+    """Return JSON (never HTML) for unhandled errors and log the traceback."""
+    app.logger.exception(
+        "Unhandled error while handling %s %s", request.method, request.path
+    )
+    return jsonify({"error": "Internal server error", "detail": str(error)}), 500
 
 
 @app.after_request
