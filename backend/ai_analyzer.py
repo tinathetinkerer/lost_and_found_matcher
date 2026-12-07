@@ -15,6 +15,11 @@ SAIA_API_URL = os.environ.get("SAIA_API_URL", "https://api.saia.com/v1/chat/comp
 SAIA_MODEL = os.environ.get("SAIA_MODEL", "gpt-4o-mini")
 
 
+def ai_available() -> bool:
+    """Whether a SAIA API key is configured, i.e. AI calls can be made."""
+    return bool(SAIA_API_KEY)
+
+
 def get_headers():
     """Get API headers for SAIA API."""
     if not SAIA_API_KEY:
@@ -365,10 +370,11 @@ def score_match_heuristic(
 ) -> Dict[str, Any]:
     """Score a pair without calling the AI service.
 
-    Broad sweeps (``GET /api/matches``) compare many pairs per request, so they
-    use this deterministic scorer to stay fast and predictable instead of
-    spending one AI call per pair. The result has the same shape as
-    calculate_match_score(), so callers can treat both the same way.
+    Used for two things: as the ranking pass of broad sweeps (``GET
+    /api/matches``) before the best candidates are sent to the AI, and as the
+    fallback when no SAIA_API_KEY is configured or the API call fails. The
+    result has the same shape as calculate_match_score(), so callers can treat
+    both the same way.
     """
     return _heuristic_match(found_item, lost_item)
 

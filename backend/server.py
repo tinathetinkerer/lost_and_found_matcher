@@ -19,7 +19,7 @@ from lost_found_db import (
 from ai_analyzer import (
     analyze_found_item_image, analyze_lost_item_description,
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item,
-    looks_related, score_match_heuristic
+    looks_related, score_match_heuristic, ai_available
 )
 
 # Build the absolute path to dist folder relative to this file's location
@@ -393,15 +393,31 @@ def find_all_matches():
 
 # ==================== ALL MATCHES (BROWSE VIEW) ====================
 
-# Upper bound on how many item pairs a single sweep will score. Without an API
-# key the comparison is pure string work and cheap; with a key every pair is an
-# AI call, so the cap keeps the sweep inside the request timeout.
+# Upper bound on how many item pairs a single sweep will consider. Without an
+# API key the comparison is pure string work and cheap; with a key every pair
+# would be an AI call, so the cap keeps the sweep inside the request timeout.
 MAX_MATCH_PAIRS = int(os.environ.get("MAX_MATCH_PAIRS", "60"))
 
-# The browse sweep scores pairs with the deterministic keyword heuristic by
-# default so /api/matches always answers quickly (the home page calls it too).
-# Set MATCHES_USE_AI=1 to spend one AI call per plausible pair instead.
-MATCHES_USE_AI = os.environ.get("MATCHES_USE_AI", "").strip().lower() in {"1", "true", "yes"}
+# How many of the best candidates the sweep re-scores with the AI model when a
+# SAIA_API_KEY is configured. The heuristic ranks the candidates first and the
+# AI writes the final score/reason for the top ones, so matches come from the
+# AI without spending one API call per pair.
+MATCHES_AI_LIMIT = int(os.environ.get("MATCHES_AI_LIMIT", "6"))
+
+# "auto" (default) uses the AI whenever SAIA_API_KEY is set; 0/1 forces it off/on.
+_matches_ai_setting = os.environ.get("MATCHES_USE_AI", "auto").strip().lower()
+MATCHES_USE_AI = (
+    None
+    if _matches_ai_setting in {"", "auto"}
+    else _matches_ai_setting in {"1", "true", "yes", "on"}
+)
+
+
+def _matches_use_ai() -> bool:
+    """Whether this sweep should spend AI calls (auto-detected by default)."""
+    if MATCHES_USE_AI is not None:
+        return MATCHES_USE_AI
+    return ai_available()
 
 
 def _as_score(value) -> float:
@@ -412,13 +428,38 @@ def _as_score(value) -> float:
         return 0.0
 
 
+def _match_entry(found_item, lost_item, match_result):
+    """Turn a scorer result into the JSON shape the UI expects, or None."""
+    if not match_result:
+        return None
+
+    details = match_result.get("match", {}) or {}
+    score = _as_score(details.get("match_score", 0))
+
+    if not (details.get("is_match", False) or score > 0.25):
+        return None
+
+    return {
+        "found_item": found_item,
+        "lost_item": lost_item,
+        "match_score": score,
+        "match_reason": details.get("match_reason", ""),
+        "key_similarities": details.get("key_similarities", []) or [],
+        "key_differences": details.get("key_differences", []) or [],
+        "confidence": _as_score(details.get("confidence", 0)),
+        "model_used": match_result.get("model_used", "")
+    }
+
+
 @app.route("/api/matches", methods=["GET"])
 def list_all_matches():
     """Suggested matches for every unclaimed lost item.
 
     Powers the "View all matches" page: a single sweep over all unclaimed
     lost/found pairs, prefiltered with looks_related() and capped at
-    MAX_MATCH_PAIRS scored pairs.
+    MAX_MATCH_PAIRS candidate pairs. Candidates are ranked with the keyword
+    heuristic, then the best MATCHES_AI_LIMIT pairs are scored by the AI model
+    when one is configured.
     """
     lost_items = [
         item for item in get_lost_items()
@@ -429,8 +470,7 @@ def list_all_matches():
         if item.get("status", "unclaimed").lower() == "unclaimed"
     ]
 
-    matches = []
-    scored_pairs = 0
+    candidates = []
     truncated = False
 
     for lost_item in lost_items:
@@ -438,45 +478,57 @@ def list_all_matches():
             if not looks_related(lost_item, found_item):
                 continue
 
-            if scored_pairs >= MAX_MATCH_PAIRS:
+            if len(candidates) >= MAX_MATCH_PAIRS:
                 truncated = True
                 break
 
-            scored_pairs += 1
-            scorer = calculate_match_score if MATCHES_USE_AI else score_match_heuristic
-            match_result = _safe_analysis(scorer, found_item, lost_item)
-            if not match_result:
-                continue
-
-            details = match_result.get("match", {}) or {}
-            score = _as_score(details.get("match_score", 0))
-
-            if not (details.get("is_match", False) or score > 0.25):
-                continue
-
-            matches.append({
-                "found_item": found_item,
-                "lost_item": lost_item,
-                "match_score": score,
-                "match_reason": details.get("match_reason", ""),
-                "key_similarities": details.get("key_similarities", []) or [],
-                "key_differences": details.get("key_differences", []) or [],
-                "confidence": _as_score(details.get("confidence", 0)),
-                "model_used": match_result.get("model_used", "")
-            })
+            candidates.append((found_item, lost_item))
 
         if truncated:
             break
 
-    matches.sort(key=lambda m: m["match_score"], reverse=True)
+    # Cheap ranking pass first, so the AI is spent on the most plausible pairs.
+    ranked = []
+    for found_item, lost_item in candidates:
+        entry = _match_entry(
+            found_item,
+            lost_item,
+            _safe_analysis(score_match_heuristic, found_item, lost_item)
+        )
+        if entry:
+            ranked.append((found_item, lost_item, entry))
+
+    use_ai = _matches_use_ai()
+    ai_pairs_scored = 0
+
+    if use_ai:
+        ranked.sort(key=lambda row: row[2]["match_score"], reverse=True)
+        for index, (found_item, lost_item, _entry) in enumerate(ranked):
+            if index >= MATCHES_AI_LIMIT:
+                break
+            ai_entry = _match_entry(
+                found_item,
+                lost_item,
+                _safe_analysis(calculate_match_score, found_item, lost_item)
+            )
+            ai_pairs_scored += 1
+            if ai_entry:
+                ranked[index] = (found_item, lost_item, ai_entry)
+
+    matches = sorted(
+        (row[2] for row in ranked),
+        key=lambda match: match["match_score"],
+        reverse=True
+    )
 
     return jsonify({
         "matches": matches,
         "total_matches": len(matches),
         "lost_items_checked": len(lost_items),
         "found_items_checked": len(found_items),
-        "pairs_scored": scored_pairs,
-        "scoring": "ai" if MATCHES_USE_AI else "heuristic",
+        "pairs_scored": len(candidates),
+        "scoring": "ai" if use_ai else "heuristic",
+        "ai_pairs_scored": ai_pairs_scored,
         "truncated": truncated
     })
 
