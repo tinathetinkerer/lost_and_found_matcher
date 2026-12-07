@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NavBar } from "@/components/NavBar";
 import { MapPin, Camera, Search, ArrowRight, CheckCircle2, Sparkles, Clock } from "lucide-react";
-import { useLostItems, useFoundItems, useMatchFoundItems } from "@/hooks";
+import { useLostItems, useFoundItems, useAllMatches } from "@/hooks";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -89,13 +89,31 @@ const demoFoundItems: CardItem[] = [
   },
 ];
 
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div className="px-4 text-center">
+function Stat({
+  value,
+  label,
+  to,
+}: {
+  value: number;
+  label: string;
+  to?: "/matches" | "/lost-items" | "/found-items";
+}) {
+  const body = (
+    <>
       <div className="text-2xl font-bold text-[#18181B] sm:text-3xl">{value}</div>
       <div className="mt-1 text-xs font-medium text-[#71717A] sm:text-sm">{label}</div>
-    </div>
+    </>
   );
+
+  if (to) {
+    return (
+      <Link to={to} className="px-4 text-center transition-opacity hover:opacity-70">
+        {body}
+      </Link>
+    );
+  }
+
+  return <div className="px-4 text-center">{body}</div>;
 }
 
 function ItemCard({ item, kind }: { item: CardItem; kind: "lost" | "found" }) {
@@ -104,7 +122,7 @@ function ItemCard({ item, kind }: { item: CardItem; kind: "lost" | "found" }) {
 
   return (
     <Link
-      to={isLost ? "/lost" : "/found"}
+      to={isLost ? "/lost-items" : "/found-items"}
       className="group flex h-full flex-col rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E07A5F]/60 hover:shadow-lift"
     >
       <div className="mb-4 flex items-start gap-3">
@@ -155,7 +173,7 @@ function ItemCard({ item, kind }: { item: CardItem; kind: "lost" | "found" }) {
 function Home() {
   const { lostItems, isLoading: lostLoading } = useLostItems();
   const { foundItems, isLoading: foundLoading } = useFoundItems();
-  const { matches } = useMatchFoundItems();
+  const { matches } = useAllMatches();
   const [searchTerm, setSearchTerm] = useState("");
 
   const lostList = (lostLoading && lostItems.length === 0 ? demoLostItems : lostItems) as CardItem[];
@@ -240,10 +258,17 @@ function Home() {
           </div>
 
           <div className="mx-auto mt-8 grid max-w-md grid-cols-3 divide-x divide-[#E4E4E7] rounded-2xl border border-[#E4E4E7] bg-white py-4 shadow-card">
-            <Stat value={lostList.length} label="Lost items" />
-            <Stat value={foundList.length} label="Found items" />
-            <Stat value={matches.length} label="Matches" />
+            <Stat value={lostList.length} label="Lost items" to="/lost-items" />
+            <Stat value={foundList.length} label="Found items" to="/found-items" />
+            <Stat value={matches.length} label="Matches" to="/matches" />
           </div>
+
+          <Link
+            to="/matches"
+            className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#E07A5F] hover:underline"
+          >
+            View all matches <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </section>
 
@@ -256,7 +281,7 @@ function Home() {
               <p className="mt-1 text-sm text-[#71717A]">Recognise one of these? Open it to claim it.</p>
             </div>
             <Link
-              to="/lost"
+              to="/lost-items"
               className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#E07A5F] hover:underline"
             >
               View all <ArrowRight className="h-4 w-4" />
@@ -288,7 +313,7 @@ function Home() {
               <p className="mt-1 text-sm text-[#71717A]">Someone handed these in. Is one of them yours?</p>
             </div>
             <Link
-              to="/found"
+              to="/found-items"
               className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#E07A5F] hover:underline"
             >
               View all <ArrowRight className="h-4 w-4" />
@@ -372,11 +397,14 @@ function Home() {
             <span className="font-display text-base font-bold text-[#18181B]">Foundly</span>
           </div>
           <nav className="flex items-center gap-5 text-sm text-[#71717A]">
-            <Link to="/lost" className="transition-colors hover:text-[#E07A5F]">
+            <Link to="/lost-items" className="transition-colors hover:text-[#E07A5F]">
               Lost items
             </Link>
-            <Link to="/found" className="transition-colors hover:text-[#E07A5F]">
+            <Link to="/found-items" className="transition-colors hover:text-[#E07A5F]">
               Found items
+            </Link>
+            <Link to="/matches" className="transition-colors hover:text-[#E07A5F]">
+              Matches
             </Link>
           </nav>
           <p className="text-xs text-[#71717A]">Reuniting lost items with their owners.</p>
@@ -405,7 +433,7 @@ function EmptyState({
 }: {
   title: string;
   hint: string;
-  onClear?: () => void;
+  onClear?: (() => void) | undefined;
 }) {
   return (
     <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-[#E4E4E7] bg-white/70 px-6 py-8 text-center sm:flex-row sm:text-left">

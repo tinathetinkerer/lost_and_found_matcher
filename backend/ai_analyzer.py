@@ -201,6 +201,178 @@ Return ONLY valid JSON. Do not include any explanation text."""
     }
 
 
+# ==================== LIGHTWEIGHT MATCHING FALLBACK ====================
+
+# Words that carry no matching signal on their own. Colours, brands and object
+# nouns are deliberately kept: they are exactly what makes two reports related.
+_STOPWORDS = {
+    "the", "a", "an", "and", "or", "of", "in", "on", "at", "to", "for", "with",
+    "my", "it", "its", "is", "was", "were", "be", "been", "i", "we", "you", "he",
+    "she", "they", "this", "that", "these", "those", "some", "any", "near", "by",
+    "from", "about", "there", "here", "has", "have", "had", "but", "so", "if",
+    "then", "than", "as", "do", "did", "does", "not", "no", "yes", "very",
+    "lost", "found", "item", "items", "something", "someone", "please", "help",
+}
+
+
+def _keywords(text: Any) -> set:
+    """Lowercase word tokens with stopwords and punctuation removed."""
+    if not text:
+        return set()
+    tokens = re.findall(r"[a-z0-9]+", str(text).lower())
+    return {token for token in tokens if len(token) > 1 and token not in _STOPWORDS}
+
+
+def _category_parts(category: Any) -> set:
+    """"Wallet/ID" -> {"wallet", "id"} so composite categories still compare."""
+    if not category:
+        return set()
+    return {part for part in re.split(r"[^a-z0-9]+", str(category).lower()) if part}
+
+
+def _jaccard(left: set, right: set) -> float:
+    """Overlap ratio between two token sets (0.0 - 1.0)."""
+    if not left or not right:
+        return 0.0
+    union = left | right
+    if not union:
+        return 0.0
+    return len(left & right) / len(union)
+
+
+def _analysis_keywords(item: Dict[str, Any]) -> set:
+    """Keywords the AI extracted earlier for this item, if any."""
+    analysis = (item.get("ai_analysis") or {}).get("analysis") or {}
+    keywords = analysis.get("extracted_keywords") or []
+    tokens = set()
+    for keyword in keywords:
+        tokens |= _keywords(keyword)
+    return tokens
+
+
+def looks_related(lost_item: Dict[str, Any], found_item: Dict[str, Any]) -> bool:
+    """Cheap pre-check so broad sweeps only score plausible pairs.
+
+    A pair is worth scoring when the two reports share a category, share a place
+    or share at least one meaningful word. This keeps /api/matches fast and, when
+    an API key is configured, keeps the number of AI calls small.
+    """
+    if _category_parts(lost_item.get("category")) & _category_parts(found_item.get("category")):
+        return True
+
+    if _keywords(lost_item.get("location")) & _keywords(found_item.get("location")):
+        return True
+
+    lost_words = (
+        _keywords(lost_item.get("name"))
+        | _keywords(lost_item.get("description"))
+        | _analysis_keywords(lost_item)
+    )
+    found_words = (
+        _keywords(found_item.get("name"))
+        | _keywords(found_item.get("description"))
+        | _analysis_keywords(found_item)
+    )
+    return bool(lost_words & found_words)
+
+
+def _heuristic_match(found_item: Dict[str, Any], lost_item: Dict[str, Any]) -> Dict[str, Any]:
+    """Deterministic comparison used when the AI service is unavailable.
+
+    Scores category, place and wording overlap so the app still surfaces
+    plausible matches when no SAIA_API_KEY is configured (or the API is down).
+    """
+    score = 0.0
+    similarities = []
+    differences = []
+
+    lost_category = _category_parts(lost_item.get("category"))
+    found_category = _category_parts(found_item.get("category"))
+    if lost_category and found_category:
+        if lost_category & found_category:
+            score += 0.30
+            similarities.append("Same category: " + str(found_item.get("category", "")))
+        else:
+            differences.append(
+                "Different categories: %s vs %s"
+                % (lost_item.get("category", "unknown"), found_item.get("category", "unknown"))
+            )
+
+    lost_place = _keywords(lost_item.get("location"))
+    found_place = _keywords(found_item.get("location"))
+    place_ratio = _jaccard(lost_place, found_place)
+    if place_ratio:
+        score += 0.20 * place_ratio
+        if place_ratio >= 0.99:
+            similarities.append("Same place: " + str(found_item.get("location", "")))
+        else:
+            similarities.append(
+                "Nearby places: %s / %s"
+                % (lost_item.get("location", "unknown"), found_item.get("location", "unknown"))
+            )
+    elif lost_place or found_place:
+        differences.append("Reported in different places")
+
+    lost_name = _keywords(lost_item.get("name"))
+    found_name = _keywords(found_item.get("name"))
+    name_ratio = _jaccard(lost_name, found_name)
+    score += 0.25 * name_ratio
+
+    lost_words = _keywords(lost_item.get("description"))
+    found_words = _keywords(found_item.get("description"))
+    score += 0.15 * _jaccard(lost_words, found_words)
+    score += 0.10 * _jaccard(_analysis_keywords(lost_item), _analysis_keywords(found_item))
+
+    shared_words = (lost_name | lost_words) & (found_name | found_words)
+    if shared_words:
+        similarities.append("Both mention: " + ", ".join(sorted(shared_words)[:3]))
+    shared_name = lost_name & found_name
+    if shared_name:
+        similarities.append("Similar name: " + ", ".join(sorted(shared_name)[:3]))
+
+    only_lost = (lost_name | lost_words) - (found_name | found_words)
+    if only_lost:
+        differences.append("Only in the lost report: " + ", ".join(sorted(only_lost)[:3]))
+
+    score = min(round(score, 2), 1.0)
+    is_match = score >= 0.55
+
+    if is_match:
+        reason = "Shared details line up (%s)." % (
+            ", ".join(sorted(shared_words)[:3]) if shared_words else "same category"
+        )
+    else:
+        reason = "Not enough shared detail to call this a match yet."
+
+    return {
+        "success": True,
+        "match": {
+            "is_match": is_match,
+            "match_score": score,
+            "match_reason": reason,
+            "key_similarities": similarities[:4],
+            "key_differences": differences[:4],
+            "confidence": round(min(0.85, 0.35 + score * 0.5), 2),
+        },
+        "model_used": "keyword-heuristic",
+        "note": "AI matching unavailable - used keyword fallback",
+    }
+
+
+def score_match_heuristic(
+    found_item: Dict[str, Any],
+    lost_item: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Score a pair without calling the AI service.
+
+    Broad sweeps (``GET /api/matches``) compare many pairs per request, so they
+    use this deterministic scorer to stay fast and predictable instead of
+    spending one AI call per pair. The result has the same shape as
+    calculate_match_score(), so callers can treat both the same way.
+    """
+    return _heuristic_match(found_item, lost_item)
+
+
 def calculate_match_score(
     found_item: Dict[str, Any],
     lost_item: Dict[str, Any]
@@ -262,19 +434,10 @@ Return ONLY valid JSON."""
         except json.JSONDecodeError:
             pass
 
-    # Fallback matching logic
-    return {
-        "success": False,
-        "match": {
-            "is_match": False,
-            "match_score": 0.0,
-            "match_reason": "AI matching not available - no API key configured",
-            "key_similarities": [],
-            "key_differences": [],
-            "confidence": 0.0
-        },
-        "model_used": SAIA_MODEL
-    }
+    # Fallback matching logic: no API key, API outage or malformed AI response.
+    # The keyword heuristic keeps the matcher useful without an API key instead
+    # of returning a flat 0.0 for every pair.
+    return _heuristic_match(found_item, lost_item)
 
 
 def get_or_analyze_found_item(found_item: Dict[str, Any]) -> Dict[str, Any]:

@@ -58,7 +58,7 @@ function validate(values: FormValues): FormErrors {
   return errors;
 }
 
-function FieldError({ message }: { message?: string }) {
+function FieldError({ message }: { message: string | undefined }) {
   if (!message) {
     return null;
   }
@@ -110,7 +110,8 @@ function LostItemReport() {
       setSuccess(true);
       queryClient.invalidateQueries({ queryKey: ["lost-items"] });
       queryClient.invalidateQueries({ queryKey: ["found-items"] });
-      window.setTimeout(() => navigate({ to: "/results/" + item.id }), 1500);
+      queryClient.invalidateQueries({ queryKey: ["all-matches"] });
+      navigate({ to: "/confirmation", search: { kind: "lost", id: item.id, name: item.name } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit lost item");
     } finally {
@@ -142,7 +143,9 @@ function LostItemReport() {
                 Your lost item has been submitted. AI will compare it against found reports and
                 surface likely matches.
               </p>
-              <p className="mt-2 text-sm text-muted-foreground">Redirecting you to your matches...</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Taking you to your confirmation…
+              </p>
             </CardContent>
           </Card>
         ) : (

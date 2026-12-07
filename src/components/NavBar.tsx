@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { MapPin, Camera, Search, CheckCircle } from "lucide-react";
+import { MapPin, Camera, Search, CheckCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function NavBar() {
@@ -38,6 +38,12 @@ export function NavBar() {
               <Button className="rounded-full px-4 py-2 text-sm font-medium transition-colors hover:bg-[#F5F0EB] border border-[#E4E4E7]">
                 <Camera className="mr-2 h-4 w-4" />
                 Found
+              </Button>
+            </Link>
+            <Link to="/matches">
+              <Button className="rounded-full px-4 py-2 text-sm font-medium transition-colors hover:bg-[#F5F0EB] border border-[#E4E4E7]">
+                <Sparkles className="mr-2 h-4 w-4" />
+                Matches
               </Button>
             </Link>
             <button

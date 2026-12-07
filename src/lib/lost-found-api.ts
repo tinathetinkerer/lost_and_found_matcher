@@ -296,6 +296,22 @@ export async function findAllMatches(lostItemId: string): Promise<MatchResult[]>
   return data.matches || [];
 }
 
+export interface AllMatch extends MatchResult {
+  model_used?: string;
+}
+
+export async function getAllMatches(): Promise<AllMatch[]> {
+  const response = await fetch(`${API_BASE_URL}/api/matches`);
+  const data = await readJson<{ matches?: AllMatch[]; error?: string }>(
+    response,
+    "Failed to load matches",
+  );
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to load matches");
+  }
+  return data.matches || [];
+}
+
 // ==================== STATUS ====================
 
 export async function updateItemStatus(itemId: string, status: string): Promise<void> {

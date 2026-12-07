@@ -18,7 +18,8 @@ from lost_found_db import (
 )
 from ai_analyzer import (
     analyze_found_item_image, analyze_lost_item_description,
-    calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item
+    calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item,
+    looks_related, score_match_heuristic
 )
 
 # Build the absolute path to dist folder relative to this file's location
@@ -387,6 +388,96 @@ def find_all_matches():
         "matches": matches,
         "total_found_items": len(found_items),
         "total_matches": len(matches)
+    })
+
+
+# ==================== ALL MATCHES (BROWSE VIEW) ====================
+
+# Upper bound on how many item pairs a single sweep will score. Without an API
+# key the comparison is pure string work and cheap; with a key every pair is an
+# AI call, so the cap keeps the sweep inside the request timeout.
+MAX_MATCH_PAIRS = int(os.environ.get("MAX_MATCH_PAIRS", "60"))
+
+# The browse sweep scores pairs with the deterministic keyword heuristic by
+# default so /api/matches always answers quickly (the home page calls it too).
+# Set MATCHES_USE_AI=1 to spend one AI call per plausible pair instead.
+MATCHES_USE_AI = os.environ.get("MATCHES_USE_AI", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _as_score(value) -> float:
+    """Coerce a match score coming from JSON/AI into a 0-1 float."""
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+@app.route("/api/matches", methods=["GET"])
+def list_all_matches():
+    """Suggested matches for every unclaimed lost item.
+
+    Powers the "View all matches" page: a single sweep over all unclaimed
+    lost/found pairs, prefiltered with looks_related() and capped at
+    MAX_MATCH_PAIRS scored pairs.
+    """
+    lost_items = [
+        item for item in get_lost_items()
+        if item.get("status", "unclaimed").lower() == "unclaimed"
+    ]
+    found_items = [
+        item for item in get_found_items()
+        if item.get("status", "unclaimed").lower() == "unclaimed"
+    ]
+
+    matches = []
+    scored_pairs = 0
+    truncated = False
+
+    for lost_item in lost_items:
+        for found_item in found_items:
+            if not looks_related(lost_item, found_item):
+                continue
+
+            if scored_pairs >= MAX_MATCH_PAIRS:
+                truncated = True
+                break
+
+            scored_pairs += 1
+            scorer = calculate_match_score if MATCHES_USE_AI else score_match_heuristic
+            match_result = _safe_analysis(scorer, found_item, lost_item)
+            if not match_result:
+                continue
+
+            details = match_result.get("match", {}) or {}
+            score = _as_score(details.get("match_score", 0))
+
+            if not (details.get("is_match", False) or score > 0.25):
+                continue
+
+            matches.append({
+                "found_item": found_item,
+                "lost_item": lost_item,
+                "match_score": score,
+                "match_reason": details.get("match_reason", ""),
+                "key_similarities": details.get("key_similarities", []) or [],
+                "key_differences": details.get("key_differences", []) or [],
+                "confidence": _as_score(details.get("confidence", 0)),
+                "model_used": match_result.get("model_used", "")
+            })
+
+        if truncated:
+            break
+
+    matches.sort(key=lambda m: m["match_score"], reverse=True)
+
+    return jsonify({
+        "matches": matches,
+        "total_matches": len(matches),
+        "lost_items_checked": len(lost_items),
+        "found_items_checked": len(found_items),
+        "pairs_scored": scored_pairs,
+        "scoring": "ai" if MATCHES_USE_AI else "heuristic",
+        "truncated": truncated
     })
 
 

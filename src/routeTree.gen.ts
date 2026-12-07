@@ -10,15 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ConfirmationRouteImport } from './routes/confirmation'
 import { Route as DemoRouteImport } from './routes/demo'
 import { Route as FoundRouteImport } from './routes/found'
+import { Route as FoundItemsRouteImport } from './routes/found-items'
 import { Route as LostRouteImport } from './routes/lost'
+import { Route as LostItemsRouteImport } from './routes/lost-items'
+import { Route as MatchesRouteImport } from './routes/matches'
 import { Route as NetworkRouteImport } from './routes/network'
-import { Route as ResultsRouteImport } from './routes/results'
+import { Route as ResultsIdRouteImport } from './routes/results.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmationRoute = ConfirmationRouteImport.update({
+  id: '/confirmation',
+  path: '/confirmation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DemoRoute = DemoRouteImport.update({
@@ -31,9 +40,24 @@ const FoundRoute = FoundRouteImport.update({
   path: '/found',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FoundItemsRoute = FoundItemsRouteImport.update({
+  id: '/found-items',
+  path: '/found-items',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LostRoute = LostRouteImport.update({
   id: '/lost',
   path: '/lost',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostItemsRoute = LostItemsRouteImport.update({
+  id: '/lost-items',
+  path: '/lost-items',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MatchesRoute = MatchesRouteImport.update({
+  id: '/matches',
+  path: '/matches',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NetworkRoute = NetworkRouteImport.update({
@@ -41,52 +65,99 @@ const NetworkRoute = NetworkRouteImport.update({
   path: '/network',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ResultsRoute = ResultsRouteImport.update({
-  id: '/results',
-  path: '/results',
+const ResultsIdRoute = ResultsIdRouteImport.update({
+  id: '/results/$id',
+  path: '/results/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/confirmation': typeof ConfirmationRoute
   '/demo': typeof DemoRoute
   '/found': typeof FoundRoute
+  '/found-items': typeof FoundItemsRoute
   '/lost': typeof LostRoute
+  '/lost-items': typeof LostItemsRoute
+  '/matches': typeof MatchesRoute
   '/network': typeof NetworkRoute
-  '/results': typeof ResultsRoute
+  '/results/$id': typeof ResultsIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/confirmation': typeof ConfirmationRoute
   '/demo': typeof DemoRoute
   '/found': typeof FoundRoute
+  '/found-items': typeof FoundItemsRoute
   '/lost': typeof LostRoute
+  '/lost-items': typeof LostItemsRoute
+  '/matches': typeof MatchesRoute
   '/network': typeof NetworkRoute
-  '/results': typeof ResultsRoute
+  '/results/$id': typeof ResultsIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/confirmation': typeof ConfirmationRoute
   '/demo': typeof DemoRoute
   '/found': typeof FoundRoute
+  '/found-items': typeof FoundItemsRoute
   '/lost': typeof LostRoute
+  '/lost-items': typeof LostItemsRoute
+  '/matches': typeof MatchesRoute
   '/network': typeof NetworkRoute
-  '/results': typeof ResultsRoute
+  '/results/$id': typeof ResultsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
+  fullPaths:
+    | '/'
+    | '/confirmation'
+    | '/demo'
+    | '/found'
+    | '/found-items'
+    | '/lost'
+    | '/lost-items'
+    | '/matches'
+    | '/network'
+    | '/results/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
-  id: '__root__' | '/' | '/demo' | '/found' | '/lost' | '/network' | '/results'
+  to:
+    | '/'
+    | '/confirmation'
+    | '/demo'
+    | '/found'
+    | '/found-items'
+    | '/lost'
+    | '/lost-items'
+    | '/matches'
+    | '/network'
+    | '/results/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/confirmation'
+    | '/demo'
+    | '/found'
+    | '/found-items'
+    | '/lost'
+    | '/lost-items'
+    | '/matches'
+    | '/network'
+    | '/results/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ConfirmationRoute: typeof ConfirmationRoute
   DemoRoute: typeof DemoRoute
   FoundRoute: typeof FoundRoute
+  FoundItemsRoute: typeof FoundItemsRoute
   LostRoute: typeof LostRoute
+  LostItemsRoute: typeof LostItemsRoute
+  MatchesRoute: typeof MatchesRoute
   NetworkRoute: typeof NetworkRoute
-  ResultsRoute: typeof ResultsRoute
+  ResultsIdRoute: typeof ResultsIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -96,6 +167,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirmation': {
+      id: '/confirmation'
+      path: '/confirmation'
+      fullPath: '/confirmation'
+      preLoaderRoute: typeof ConfirmationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/demo': {
@@ -112,11 +190,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FoundRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/found-items': {
+      id: '/found-items'
+      path: '/found-items'
+      fullPath: '/found-items'
+      preLoaderRoute: typeof FoundItemsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lost': {
       id: '/lost'
       path: '/lost'
       fullPath: '/lost'
       preLoaderRoute: typeof LostRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lost-items': {
+      id: '/lost-items'
+      path: '/lost-items'
+      fullPath: '/lost-items'
+      preLoaderRoute: typeof LostItemsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/matches': {
+      id: '/matches'
+      path: '/matches'
+      fullPath: '/matches'
+      preLoaderRoute: typeof MatchesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/network': {
@@ -126,11 +225,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NetworkRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/results': {
-      id: '/results'
-      path: '/results'
-      fullPath: '/results'
-      preLoaderRoute: typeof ResultsRouteImport
+    '/results/$id': {
+      id: '/results/$id'
+      path: '/results/$id'
+      fullPath: '/results/$id'
+      preLoaderRoute: typeof ResultsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -138,11 +237,15 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ConfirmationRoute: ConfirmationRoute,
   DemoRoute: DemoRoute,
   FoundRoute: FoundRoute,
+  FoundItemsRoute: FoundItemsRoute,
   LostRoute: LostRoute,
+  LostItemsRoute: LostItemsRoute,
+  MatchesRoute: MatchesRoute,
   NetworkRoute: NetworkRoute,
-  ResultsRoute: ResultsRoute,
+  ResultsIdRoute: ResultsIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

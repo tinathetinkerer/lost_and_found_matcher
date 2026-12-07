@@ -39,7 +39,7 @@ const DialogContent = React.forwardRef<
     // run expand-from-card animation when a spark triggers it
     if (typeof window === "undefined") return;
     const root = document.documentElement;
-    if (!root.dataset.sparkExpand) return;
+    if (!root.dataset["sparkExpand"]) return;
     const el = (ref as any)?.current ?? localRef.current;
     if (!el) return;
 
@@ -59,7 +59,7 @@ const DialogContent = React.forwardRef<
 
     const cleanup = () => {
       el.style.transition = "";
-      root.dataset.sparkExpand = "";
+      root.dataset["sparkExpand"] = "";
       // remove the CSS vars
       root.style.removeProperty("--spark-expand-translate-x");
       root.style.removeProperty("--spark-expand-translate-y");

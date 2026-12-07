@@ -58,7 +58,7 @@ function validate(values: FormValues): FormErrors {
   return errors;
 }
 
-function FieldError({ message }: { message?: string }) {
+function FieldError({ message }: { message: string | undefined }) {
   if (!message) {
     return null;
   }
@@ -98,7 +98,7 @@ function FoundItemReport() {
     setError(null);
 
     try {
-      await createFoundItem({
+      const item = await createFoundItem({
         name: values.name.trim(),
         location: values.location.trim(),
         description: values.description.trim(),
@@ -110,7 +110,8 @@ function FoundItemReport() {
       setSuccess(true);
       queryClient.invalidateQueries({ queryKey: ["found-items"] });
       queryClient.invalidateQueries({ queryKey: ["lost-items"] });
-      window.setTimeout(() => navigate({ to: "/" }), 1500);
+      queryClient.invalidateQueries({ queryKey: ["all-matches"] });
+      navigate({ to: "/confirmation", search: { kind: "found", id: item.id, name: item.name } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit found item");
     } finally {
@@ -142,7 +143,9 @@ function FoundItemReport() {
                 Your found item has been submitted. AI will compare it against lost reports and
                 surface likely matches.
               </p>
-              <p className="mt-2 text-sm text-muted-foreground">Taking you back home...</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Taking you to your confirmation…
+              </p>
             </CardContent>
           </Card>
         ) : (

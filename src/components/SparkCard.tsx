@@ -17,7 +17,7 @@ export function SparkCard({
   const tease = age >= 7; // teaser for sparks not visited in a week
   const articleRef = React.useRef<HTMLElement | null>(null);
 
-  const handleClick = (e) => {
+  const handleClick = () => {
     // compute bounding rect and set CSS vars for expand animation
     const el = articleRef.current;
     if (el && typeof window !== "undefined") {
@@ -32,7 +32,7 @@ export function SparkCard({
       document.documentElement.style.setProperty("--spark-expand-translate-x", `${dx}px`);
       document.documentElement.style.setProperty("--spark-expand-translate-y", `${dy}px`);
       document.documentElement.style.setProperty("--spark-expand-scale", `${scale}`);
-      document.documentElement.dataset.sparkExpand = "1";
+      document.documentElement.dataset["sparkExpand"] = "1";
     }
 
     onOpen?.(spark);
