@@ -10,6 +10,33 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
+
+def _load_env_file():
+    """Populate os.environ from backend/.env for local runs.
+
+    A host such as Render injects real environment variables, which always win:
+    only names that are not already set are copied. Without this the documented
+    `.env` workflow silently did nothing, because nothing ever read the file.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+    except OSError:
+        # No .env is the normal case in production.
+        pass
+
+
+_load_env_file()
+
 # Import backend modules
 from lost_found_db import (
     read_db, write_db, save_found_item, save_lost_item,
@@ -19,7 +46,7 @@ from lost_found_db import (
 from ai_analyzer import (
     analyze_found_item_image, analyze_lost_item_description,
     calculate_match_score, get_or_analyze_found_item, get_or_analyze_lost_item,
-    looks_related, score_match_heuristic, ai_available
+    looks_related, score_match_heuristic, ai_available, ai_status, last_error
 )
 
 # Build the absolute path to dist folder relative to this file's location
@@ -91,8 +118,27 @@ def _ensure_analysis(func, item):
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
-    """Health check endpoint."""
-    return jsonify({"status": "ok", "timestamp": datetime.utcnow().isoformat()})
+    """Health check endpoint, including whether the AI service is wired up."""
+    return jsonify({
+        "status": "ok",
+        "timestamp": datetime.utcnow().isoformat(),
+        "ai": ai_status()
+    })
+
+
+@app.route("/api/ai-status", methods=["GET"])
+def ai_status_route():
+    """Report how the AI service is configured (safe: no key is ever returned).
+
+    GET /api/ai-status          -> configuration only, no network call
+    GET /api/ai-status?probe=1  -> also makes one tiny request to the API
+
+    This is the endpoint to open when the UI says the AI is unavailable: it
+    shows whether the running process can see a key, which env var it came
+    from, the endpoint and model in use, and the reason the last call failed.
+    """
+    probe = request.args.get("probe", "").strip().lower() in {"1", "true", "yes", "on"}
+    return jsonify(ai_status(probe=probe))
 
 
 @app.route("/api/categories", methods=["GET"])
@@ -390,7 +436,8 @@ def find_matches():
     return jsonify({
         "lost_item": lost_item,
         "matches": matches,
-        "total_matches": len(matches)
+        "total_matches": len(matches),
+        "ai": ai_status()
     })
 
 
@@ -444,7 +491,8 @@ def find_all_matches():
         "lost_item": lost_item,
         "matches": matches,
         "total_found_items": len(found_items),
-        "total_matches": len(matches)
+        "total_matches": len(matches),
+        "ai": ai_status()
     })
 
 
@@ -584,8 +632,13 @@ def list_all_matches():
         "lost_items_checked": len(lost_items),
         "found_items_checked": len(found_items),
         "pairs_scored": len(candidates),
-        "scoring": "ai" if use_ai else "heuristic",
+        # Report what actually happened rather than what was requested: a
+        # configured key whose calls fail also produces heuristic scores.
+        "scoring": "ai" if ai_pairs_scored else "heuristic",
+        "ai_requested": use_ai,
         "ai_pairs_scored": ai_pairs_scored,
+        "ai": ai_status(),
+        "ai_error": last_error(),
         "truncated": truncated
     })
 

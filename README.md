@@ -193,7 +193,7 @@ The application uses the SAIA API (OpenAI-compatible chat completions) for:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SAIA_API_KEY` | – | Enables AI calls. Without it the keyword fallback is used. |
-| `SAIA_API_URL` | `https://api.saia.com/v1/chat/completions` | Chat-completions endpoint. |
+| `SAIA_API_URL` | `https://chat-ai.academiccloud.de/v1/chat/completions` | Chat-completions endpoint. |
 | `SAIA_MODEL` | `deepseek-v4.1-flash-1017` | **Must match a model id in your SAIA catalogue.** |
 | `SAIA_TIMEOUT` | `60` | Request timeout in seconds (vision calls are slow). |
 | `SAIA_MAX_TOKENS` | unset | Optional `max_tokens` for the request. |
@@ -209,6 +209,38 @@ fresh result back to the database only if it actually changed.
 The failure reason (`ai_analysis.note`) is shown under the AI analysis card on
 the results page, so an empty or low-confidence analysis can always be traced to
 its cause (missing key, HTTP error, unsupported model).
+
+### Checking whether the deployment can actually reach the AI
+
+Two endpoints answer "why is the AI not being used?" without touching the code:
+
+```bash
+curl https://<your-service>.onrender.com/api/health              # ai block, no API call
+curl "https://<your-service>.onrender.com/api/ai-status?probe=1" # + one tiny real call
+```
+
+Neither returns the key itself, only what the *running* process can see:
+
+| Field | Meaning |
+| --- | --- |
+| `configured` | `true` only when a usable key is visible to the process |
+| `key_env` | which variable supplied it (`SAIA_API_KEY`, `SAIA_API_TOKEN`, `SAIA_TOKEN`, `SAIA_KEY`) |
+| `key_length`, `key_fingerprint` | confirms the value the host holds is the one you pasted |
+| `url`, `model`, `url_is_default`, `model_is_default` | exactly what will be called |
+| `last_error`, `hint` | the most recent failure and what to change |
+| `probe` | result of a live one-message call (only with `?probe=1`) |
+
+`SAIA_API_URL` accepts a full endpoint (`.../v1/chat/completions`) or just the
+base URL from your provider's docs (`https://host` or `https://host/v1`); the
+missing part is appended automatically. A value pasted as `SAIA_API_KEY=abc` or
+`Bearer abc`, a stray newline or quote, and placeholder values such as
+`your-saia-api-key-here` are all handled: the first two are cleaned up and the
+placeholder counts as *not configured*.
+
+The "All matches" page uses the same information: it says whether no key reached
+the server, whether the key is there but the call failed (with the HTTP error),
+or simply that the top pairs were AI-scored and the rest came from the keyword
+matcher.
 
 ### Without API Key
 
@@ -261,10 +293,20 @@ calls its own origin, **do not set `VITE_API_URL` in production**.
    - Health Check Path: `/api/health`
    - Environment variables:
      - `PORT`: `5000`
-     - `SAIA_API_KEY`: (optional - AI features degrade gracefully without it)
+     - `SAIA_API_KEY`: the key from your SAIA account
+     - `SAIA_API_URL` / `SAIA_MODEL`: the exact values from your provider's docs
+
+   > The key only counts if it is on the **web service that runs the API**
+   > (`lost-and-found-matcher`), with the exact name `SAIA_API_KEY`. Render
+   > restarts the service when you save an environment variable. Afterwards
+   > `https://<your-service>.onrender.com/api/health` must show
+   > `"ai": {"configured": true, ...}`; `false` means the value sits on a
+   > different service, uses a different name, or is still the placeholder.
 
 3. **Verify the deployment**:
    - Health check: `https://<your-service>.onrender.com/api/health` returns `{"status":"ok",...}`
+   - AI wiring: `https://<your-service>.onrender.com/api/ai-status?probe=1` returns
+     `"configured": true` and `"probe": {"ok": true, ...}`
    - Report a found item and confirm the browser receives JSON, not an HTML page.
 
 ### Fixing `Unexpected token '<', "<!doctype" ... is not valid JSON`
@@ -283,9 +325,14 @@ That message means an API call received an HTML page instead of JSON. Two causes
 - `VITE_API_URL` - Backend API URL (default: same origin, or http://localhost:5000)
 - Local development only: set `VITE_API_URL=http://localhost:5000`
 
-### Backend (backend/.env)
-- `SAIA_API_KEY` - SAIA API key (optional, without it the keyword fallback is used)
-- `SAIA_API_URL` - SAIA API endpoint URL (default: https://api.saia.com/v1/chat/completions)
+### Backend (backend/.env or the host's environment)
+
+On Render, environment variables from the dashboard are the source of truth.
+`backend/.env` is only read for local runs, and never overrides a variable that
+is already set.
+
+- `SAIA_API_KEY` - API key (also accepted as `SAIA_API_TOKEN`, `SAIA_TOKEN`, `SAIA_KEY`)
+- `SAIA_API_URL` - Endpoint or base URL, e.g. `https://host/v1` (default: https://chat-ai.academiccloud.de/v1/chat/completions)
 - `SAIA_MODEL` - Model id, must exist in your SAIA catalogue (default: deepseek-v4.1-flash-1017)
 - `SAIA_TIMEOUT` - Request timeout in seconds (default: 60)
 - `SAIA_MAX_TOKENS` - Optional `max_tokens` for AI requests (default: unset)
@@ -300,8 +347,12 @@ That message means an API call received an HTML page instead of JSON. Two causes
 - Check that `VITE_API_URL` is set correctly in `.env`
 
 ### AI analysis not working
-- Verify your SAIA API key is set correctly
-- Check that the API key has the necessary permissions
+- Open `https://<your-service>.onrender.com/api/health` first: the `ai` block says
+  whether the running process sees a key (`configured`), which variable supplied
+  it (`key_env`) and how long it is (`key_length`)
+- Then open `/api/ai-status?probe=1` for a live one-message call: a wrong URL, a
+  rejected key (401) or an unknown model id (400/404) is reported there with a
+  hint, and the same text is stored in `last_error`
 - Check `SAIA_MODEL` against your SAIA catalogue: an unknown model id makes every
   call fail, and the app then falls back to the keyword matcher
 - The AI analysis card on the results page shows the exact failure reason

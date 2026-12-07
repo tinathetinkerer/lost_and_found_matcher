@@ -298,18 +298,68 @@ export async function findAllMatches(lostItemId: string): Promise<MatchResult[]>
 
 export interface AllMatch extends MatchResult {
   model_used?: string;
+  /** Why the keyword matcher answered, when it did. */
+  note?: string;
 }
 
-export async function getAllMatches(): Promise<AllMatch[]> {
+/**
+ * How the backend is configured for AI calls.
+ *
+ * Reported by /api/matches and /api/health so the UI can explain *why* a score
+ * came from the keyword matcher instead of assuming the key is missing. The
+ * API key itself is never included: only its env var name, length and a
+ * non-reversible fingerprint.
+ */
+export interface AiStatus {
+  configured: boolean;
+  key_env?: string | null;
+  key_length?: number;
+  key_fingerprint?: string | null;
+  url: string;
+  url_is_default?: boolean;
+  model: string;
+  model_is_default?: boolean;
+  timeout?: number;
+  last_error?: string | null;
+  hint?: string | null;
+  probe?: {
+    ok: boolean;
+    status?: number | null;
+    error?: string | null;
+    hint?: string | null;
+  };
+}
+
+export interface AllMatchesResponse {
+  matches: AllMatch[];
+  scoring?: "ai" | "heuristic";
+  ai_requested?: boolean;
+  ai_pairs_scored?: number;
+  ai?: AiStatus;
+  ai_error?: string | null;
+  truncated?: boolean;
+}
+
+export async function getAllMatchesResponse(): Promise<AllMatchesResponse> {
   const response = await fetch(`${API_BASE_URL}/api/matches`);
-  const data = await readJson<{ matches?: AllMatch[]; error?: string }>(
+  const data = await readJson<AllMatchesResponse & { error?: string }>(
     response,
     "Failed to load matches",
   );
   if (!response.ok) {
     throw new Error(data.error || "Failed to load matches");
   }
-  return data.matches || [];
+  return { ...data, matches: data.matches || [] };
+}
+
+export async function getAllMatches(): Promise<AllMatch[]> {
+  const data = await getAllMatchesResponse();
+  return data.matches;
+}
+
+/** Absolute URL of the AI diagnostics endpoint, for "test the connection" links. */
+export function aiStatusUrl(probe = true): string {
+  return `${API_BASE_URL}/api/ai-status${probe ? "?probe=1" : ""}`;
 }
 
 // ==================== STATUS ====================

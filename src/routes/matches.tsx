@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { NavBar } from "@/components/NavBar";
 import { useAllMatches } from "@/hooks";
 import { formatDate, formatScore } from "@/lib/format";
+import { aiStatusUrl } from "@/lib/lost-found-api";
 import {
   AlertCircle,
   ArrowRight,
@@ -38,13 +39,70 @@ function scoreBadge(score: number) {
   return <Badge className="bg-gray-500 hover:bg-gray-600">Low confidence</Badge>;
 }
 
+/** Banner shown above the match list when keyword scores need explaining. */
+type AiNotice = {
+  tone: "setup" | "error" | "info";
+  title: string;
+  body: string;
+  detail?: string;
+};
+
 function AllMatchesPage() {
-  const { matches, isLoading, error, refetch } = useAllMatches();
+  const { matches, isLoading, error, refetch, ai, aiPairsScored } = useAllMatches();
 
   const usesFallback = useMemo(
     () => matches.some((match) => match.model_used === "keyword-heuristic"),
     [matches],
   );
+
+  // The backend reports *why* keyword scores were used, so state that instead
+  // of assuming the key is missing: a configured key whose call failed, or a
+  // pair outside MATCHES_AI_LIMIT, also carries a heuristic score.
+  const aiNotice = useMemo<AiNotice | null>(() => {
+    if (matches.length === 0 || (!usesFallback && !ai)) return null;
+
+    if (ai && !ai.configured) {
+      return {
+        tone: "setup",
+        title: "AI scoring is off: no API key reaches the server",
+        body: "Add SAIA_API_KEY under Environment for the deployed service, then redeploy. Every score currently comes from the built-in keyword matcher.",
+        detail: `Looked for SAIA_API_KEY / SAIA_TOKEN · endpoint ${ai.url} · model ${ai.model}`,
+      };
+    }
+
+    if (ai && !aiPairsScored) {
+      return {
+        tone: "error",
+        title: "AI is configured, but the call failed",
+        body: ai.last_error || "The API did not answer.",
+        detail: [
+          ai.hint,
+          `Key read from ${ai.key_env} (${ai.key_length} chars) · model ${ai.model}`,
+          `Run a connection test at ${aiStatusUrl()} for the raw result.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      };
+    }
+
+    if (ai && aiPairsScored && usesFallback) {
+      return {
+        tone: "info",
+        title: "Top pairs scored by the AI, the rest by the keyword matcher",
+        body: `${aiPairsScored} pair(s) were sent to ${ai.model}; the remaining scores come from the keyword matcher, which also ranks candidates before the AI sees them.`,
+      };
+    }
+
+    if (!ai && usesFallback) {
+      return {
+        tone: "info",
+        title: "Some scores come from the keyword matcher",
+        body: "This server does not report its AI status, so the cause is unknown. Open /api/ai-status on the API host to check the configuration.",
+      };
+    }
+
+    return null;
+  }, [ai, aiPairsScored, matches.length, usesFallback]);
 
   const lostCount = useMemo(
     () => new Set(matches.map((match) => match.lost_item.id)).size,
@@ -82,14 +140,26 @@ function AllMatchesPage() {
           </Button>
         </div>
 
-        {usesFallback ? (
-          <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#E4E4E7] bg-[#FAF9F6] p-4 text-sm text-[#71717A]">
-            <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#E07A5F]" />
-            <p>
-              Some scores come from the built-in keyword matcher because the AI service is not
-              configured for this deployment. Add <code className="font-mono">SAIA_API_KEY</code> to
-              enable AI scoring.
-            </p>
+        {aiNotice ? (
+          <div
+            className={`mt-6 flex items-start gap-3 rounded-2xl border p-4 text-sm ${
+              aiNotice.tone === "error"
+                ? "border-destructive/30 bg-destructive/5 text-destructive"
+                : aiNotice.tone === "setup"
+                  ? "border-amber-300/60 bg-amber-50 text-amber-900"
+                  : "border-[#E4E4E7] bg-[#FAF9F6] text-[#71717A]"
+            }`}
+          >
+            {aiNotice.tone === "error" ? (
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            ) : (
+              <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#E07A5F]" />
+            )}
+            <div className="space-y-1">
+              <p className="font-medium">{aiNotice.title}</p>
+              <p>{aiNotice.body}</p>
+              {aiNotice.detail ? <p className="text-xs opacity-80">{aiNotice.detail}</p> : null}
+            </div>
           </div>
         ) : null}
 

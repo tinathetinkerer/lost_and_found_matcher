@@ -12,6 +12,7 @@ keyword heuristic, never crash a request, and never silently report a 0%
 confidence as if the model had answered.
 """
 
+import hashlib
 import os
 import json
 import re
@@ -21,47 +22,265 @@ import requests
 
 # ==================== API CONFIGURATION ====================
 
-SAIA_API_KEY = os.environ.get("SAIA_API_KEY")
-SAIA_API_URL = os.environ.get("SAIA_API_URL", "https://api.saia.com/v1/chat/completions")
+# The service is OpenAI-compatible. Set SAIA_API_URL to either the full
+# chat-completions endpoint or just the base URL from your provider's docs
+# ("https://host" or "https://host/v1"); the missing part is appended for you.
+#
+# The SAIA (Saxon AI / Academic Cloud) OpenAI-compatible base is
+# https://chat-ai.academiccloud.de/v1. The old placeholder host api.saia.com is
+# NOT the API: it answers every request with HTTP 404 "Resource not found",
+# which surfaced to users as "AI analysis failed: HTTP 404 resource not found".
+DEFAULT_SAIA_API_URL = "https://chat-ai.academiccloud.de/v1/chat/completions"
 
-# Must match the exact model id from your SAIA catalogue. This project uses a
-# DeepSeek "flash" model; if your id differs (for example a different date
-# suffix) set SAIA_MODEL. A wrong id makes every call fail, which previously
-# showed up in the UI as a 0% confidence score.
-SAIA_MODEL = os.environ.get("SAIA_MODEL", "deepseek-v4.1-flash-1017")
+# Must match the exact model id in your SAIA catalogue. A wrong id makes every
+# call fail, which the UI used to show as a 0% confidence score.
+DEFAULT_SAIA_MODEL = "deepseek-v4.1-flash-1017"
 
-# Vision / reasoning models need more time than the old hard-coded 30s.
-try:
-    SAIA_TIMEOUT = float(os.environ.get("SAIA_TIMEOUT", "60"))
-except ValueError:
-    SAIA_TIMEOUT = 60.0
+# Env var names accepted for the key, in priority order. Dashboards and docs
+# disagree on the name, and "my key is set but the app says it is not" is
+# almost always a naming difference rather than a missing value.
+_KEY_ENV_NAMES = ("SAIA_API_KEY", "SAIA_API_TOKEN", "SAIA_TOKEN", "SAIA_KEY")
 
-# Optional knobs. Temperature is left unset by default because several
-# reasoning-style models reject an explicit value.
-_MAX_TOKENS = os.environ.get("SAIA_MAX_TOKENS", "")
-SAIA_MAX_TOKENS: Optional[int] = int(_MAX_TOKENS) if _MAX_TOKENS.isdigit() else None
-_TEMPERATURE = os.environ.get("SAIA_TEMPERATURE", "")
-try:
-    SAIA_TEMPERATURE: Optional[float] = float(_TEMPERATURE) if _TEMPERATURE.strip() else None
-except ValueError:
-    SAIA_TEMPERATURE = None
+# Values that mean "nothing was filled in". backend/.env ships with a
+# placeholder, and copying it into a dashboard does not make it a real key.
+_PLACEHOLDER_VALUES = {
+    "your-saia-api-key-here", "your-api-key-here", "your-api-key", "apikey",
+    "api-key", "changeme", "change-me", "replace-me", "todo", "none", "null",
+    "undefined",
+}
+
+
+def _clean_value(raw: Optional[str]) -> Optional[str]:
+    """Strip noise that survives a copy/paste into an env var.
+
+    Dashboards make it easy to paste `SAIA_API_KEY=abc` or `"Bearer abc"` into
+    the *value* field, and a stray quote or newline turns a valid key into an
+    authentication failure. Returns None when nothing usable is left.
+    """
+    if raw is None:
+        return None
+
+    value = raw.strip().strip('"').strip("'").strip()
+
+    # `SAIA_API_KEY=abc` pasted into the value field.
+    if "=" in value:
+        prefix, _, rest = value.partition("=")
+        if prefix.strip().upper().replace(" ", "_") in _KEY_ENV_NAMES:
+            value = rest.strip().strip('"').strip("'").strip()
+
+    # `Bearer abc` pasted from a curl example.
+    for scheme in ("Bearer ", "bearer ", "Token ", "token "):
+        if value.startswith(scheme):
+            value = value[len(scheme):].strip()
+            break
+
+    if not value or value.lower() in _PLACEHOLDER_VALUES:
+        return None
+    return value
+
+
+def _setting(name: str) -> Optional[str]:
+    return _clean_value(os.environ.get(name))
+
+
+def _api_key_and_source():
+    """Return (key, env var name) for the first configured key, else (None, None)."""
+    for name in _KEY_ENV_NAMES:
+        value = _setting(name)
+        if value:
+            return value, name
+    return None, None
+
+
+def _api_key() -> Optional[str]:
+    return _api_key_and_source()[0]
+
+
+def _normalize_api_url(raw: Optional[str]) -> str:
+    """Turn whatever was configured into a chat-completions endpoint."""
+    url = (raw or "").strip().strip('"').strip("'").rstrip("/")
+    if not url:
+        return DEFAULT_SAIA_API_URL
+
+    lowered = url.lower()
+    if lowered.endswith("/chat/completions"):
+        return url
+    if lowered.endswith("/v1"):
+        return f"{url}/chat/completions"
+    return f"{url}/v1/chat/completions"
+
+
+def _api_url() -> str:
+    return _normalize_api_url(os.environ.get("SAIA_API_URL"))
+
+
+def _model() -> str:
+    return _setting("SAIA_MODEL") or DEFAULT_SAIA_MODEL
+
+
+def _timeout() -> float:
+    raw = _setting("SAIA_TIMEOUT")
+    try:
+        return float(raw) if raw else 60.0
+    except ValueError:
+        return 60.0
+
+
+def _max_tokens() -> Optional[int]:
+    raw = _setting("SAIA_MAX_TOKENS")
+    return int(raw) if raw and raw.isdigit() else None
+
+
+def _temperature() -> Optional[float]:
+    raw = _setting("SAIA_TEMPERATURE")
+    try:
+        return float(raw) if raw else None
+    except ValueError:
+        return None
+
+
+# Why the last call failed, so the UI can explain a keyword fallback instead of
+# just assuming the key is missing.
+_LAST_ERROR: Optional[str] = None
+_LAST_STATUS: Optional[int] = None
+
+
+def _redact(text: Optional[str]) -> Optional[str]:
+    """Remove the API key from a message before it is logged or returned."""
+    key = _api_key()
+    if key and text and key in text:
+        return text.replace(key, "***")
+    return text
+
+
+def _set_last_error(error: Optional[str], status: Optional[int] = None) -> None:
+    global _LAST_ERROR, _LAST_STATUS
+    _LAST_ERROR = _redact(error)
+    _LAST_STATUS = status if error else None
+
+
+def last_error() -> Optional[str]:
+    """The error from the most recent API call, if it failed."""
+    return _LAST_ERROR
+
+
+def last_status() -> Optional[int]:
+    """HTTP status of the most recent API call, if it returned one."""
+    return _LAST_STATUS
 
 
 def ai_available() -> bool:
-    """Whether a SAIA API key is configured, i.e. AI calls can be made."""
-    return bool(SAIA_API_KEY)
+    """Whether an API key is configured, i.e. AI calls can be made."""
+    return bool(_api_key())
 
 
 def _headers() -> Dict[str, str]:
     return {
-        "Authorization": f"Bearer {SAIA_API_KEY}",
+        "Authorization": f"Bearer {_api_key()}",
         "Content-Type": "application/json",
     }
 
 
 def get_headers():
     """Backwards-compatible accessor: API headers, or None without a key."""
-    return _headers() if SAIA_API_KEY else None
+    return _headers() if _api_key() else None
+
+
+_HINT_BY_STATUS = {
+    400: "The request was rejected (400). Check SAIA_MODEL: an unknown model id fails here.",
+    401: "The API key was rejected (401). Re-copy it into the deployment environment.",
+    403: "The key is valid but not allowed to use this endpoint or model (403).",
+    404: "The endpoint was not found (404). Set SAIA_API_URL to your SAIA base URL such as "
+         "https://chat-ai.academiccloud.de/v1 (the built-in default already points there).",
+    422: "The request was rejected (422). Check SAIA_MODEL and the endpoint URL.",
+    429: "The API is rate limiting requests (429). Try again later.",
+    500: "The API returned a server error (500). Try again later.",
+}
+
+
+def _status_hint(status: Optional[int], error: Optional[str]) -> Optional[str]:
+    """Plain-language advice for a failed call."""
+    if status in _HINT_BY_STATUS:
+        return _HINT_BY_STATUS[status]
+
+    if not error:
+        return None
+
+    lowered = error.lower()
+    if any(
+        word in lowered
+        for word in ("name or service not known", "getaddrinfo", "failed to resolve",
+                     "nodename nor servname", "name resolution")
+    ):
+        return "The host in SAIA_API_URL does not exist. Copy the base URL from your provider's docs."
+    if "timed out" in lowered or "timeout" in lowered:
+        return "The API did not answer in time. Raise SAIA_TIMEOUT."
+    if "certificate" in lowered or "ssl" in lowered:
+        return "The TLS handshake failed. Check the scheme and host of SAIA_API_URL."
+    if "connection" in lowered:
+        return "Could not connect. Check SAIA_API_URL."
+    return None
+
+
+def _key_fingerprint(key: Optional[str]) -> Optional[str]:
+    """Short, non-reversible id for the configured key.
+
+    Lets an operator confirm *which* key the server loaded without exposing it:
+    the same key always produces the same fingerprint.
+    """
+    if not key:
+        return None
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def ai_status(probe: bool = False) -> Dict[str, Any]:
+    """Describe how the AI service is configured (safe to expose publicly).
+
+    Never includes the key itself: only whether one was found, which env var it
+    came from, its length and a non-reversible fingerprint. ``probe=True`` also
+    makes one tiny real request, so a wrong URL or model id becomes visible.
+    """
+    key, source = _api_key_and_source()
+    status: Dict[str, Any] = {
+        "configured": bool(key),
+        "key_env": source,
+        "key_length": len(key) if key else 0,
+        "key_fingerprint": _key_fingerprint(key),
+        "url": _api_url(),
+        "url_is_default": _setting("SAIA_API_URL") is None,
+        "model": _model(),
+        "model_is_default": _setting("SAIA_MODEL") is None,
+        "timeout": _timeout(),
+        "last_error": _LAST_ERROR,
+        "last_status": _LAST_STATUS,
+        "hint": _status_hint(_LAST_STATUS, _LAST_ERROR) if _LAST_ERROR else None,
+    }
+
+    if not probe:
+        return status
+
+    if not key:
+        status["probe"] = {
+            "ok": False,
+            "status": None,
+            "error": "No API key is visible to the server",
+            "hint": "Set SAIA_API_KEY in the deployment environment, then redeploy.",
+        }
+        return status
+
+    result = call_saia_api([
+        {"role": "user", "content": "Reply with the JSON object {} and nothing else."},
+    ])
+    status["probe"] = {
+        "ok": bool(result.get("ok")),
+        "status": result.get("status"),
+        "error": result.get("error"),
+        "hint": None if result.get("ok") else _status_hint(result.get("status"), result.get("error")),
+    }
+    status["last_error"] = _LAST_ERROR
+    status["last_status"] = _LAST_STATUS
+    status["hint"] = _status_hint(_LAST_STATUS, _LAST_ERROR) if _LAST_ERROR else None
+    return status
 
 
 def _extract_content(payload: Optional[dict]) -> Optional[str]:
@@ -129,20 +348,24 @@ def call_saia_api(messages: List[dict], response_format: Optional[dict] = None) 
 
     Returns a small result dict so callers can tell *why* a call failed
     (missing key, HTTP error, empty content) instead of silently scoring 0.
+    Every failure is remembered in ``last_error()`` so the UI can explain it.
     """
-    if not SAIA_API_KEY:
+    if not _api_key():
+        _set_last_error("No API key is configured for this deployment")
         return {"ok": False, "content": None, "error": "SAIA_API_KEY is not configured", "status": None}
 
-    payload: Dict[str, Any] = {"model": SAIA_MODEL, "messages": messages}
+    payload: Dict[str, Any] = {"model": _model(), "messages": messages}
     if response_format:
         payload["response_format"] = response_format
-    if SAIA_MAX_TOKENS:
-        payload["max_tokens"] = SAIA_MAX_TOKENS
-    if SAIA_TEMPERATURE is not None:
-        payload["temperature"] = SAIA_TEMPERATURE
+    max_tokens = _max_tokens()
+    if max_tokens:
+        payload["max_tokens"] = max_tokens
+    temperature = _temperature()
+    if temperature is not None:
+        payload["temperature"] = temperature
 
     def _post(body: Dict[str, Any]):
-        return requests.post(SAIA_API_URL, json=body, headers=_headers(), timeout=SAIA_TIMEOUT)
+        return requests.post(_api_url(), json=body, headers=_headers(), timeout=_timeout())
 
     try:
         response = _post(payload)
@@ -153,23 +376,30 @@ def call_saia_api(messages: List[dict], response_format: Optional[dict] = None) 
             response = _post(payload)
 
         if response.status_code >= 400:
+            error = f"HTTP {response.status_code}: {(response.text or '')[:400]}"
+            _set_last_error(error, response.status_code)
             return {
                 "ok": False,
                 "content": None,
-                "error": f"HTTP {response.status_code}: {(response.text or '')[:400]}",
+                "error": error,
                 "status": response.status_code,
             }
 
         try:
             data = response.json()
         except ValueError:
+            _set_last_error("The API answer was not valid JSON", response.status_code)
             return {"ok": False, "content": None, "error": "Response was not valid JSON", "status": response.status_code}
 
         content = _extract_content(data)
         if not content:
+            _set_last_error("The model returned no message content", response.status_code)
             return {"ok": False, "content": None, "error": "The model returned no message content", "status": response.status_code}
+
+        _set_last_error(None)
         return {"ok": True, "content": content, "error": None, "status": response.status_code}
     except Exception as exc:  # network error, timeout, etc.
+        _set_last_error(str(exc))
         print(f"SAIA API error: {exc}")
         return {"ok": False, "content": None, "error": str(exc), "status": None}
 
@@ -252,12 +482,16 @@ def _looks_like_image_error(error: Optional[str]) -> bool:
     )
 
 
-def _failure_note(error: Optional[str]) -> str:
-    if not SAIA_API_KEY:
-        return "AI analysis unavailable: SAIA_API_KEY is not configured."
+def _failure_note(error: Optional[str], status: Optional[int] = None) -> str:
+    if not _api_key():
+        return (
+            "AI unavailable: no API key is visible to the server. "
+            "Set SAIA_API_KEY in the deployment environment, then redeploy."
+        )
+    hint = _status_hint(status, error)
     if error:
-        return f"AI analysis failed: {error}"
-    return "AI analysis failed: the model did not return usable JSON."
+        return f"AI call failed: {error}" + (f" — {hint}" if hint else "")
+    return "AI call failed: the model did not return usable JSON."
 
 
 def _normalize_found_analysis(raw: Optional[dict]) -> Dict[str, Any]:
@@ -351,16 +585,16 @@ visible). Do not invent details that are not present."""
             return {
                 "success": True,
                 "analysis": _normalize_found_analysis(parsed),
-                "model_used": SAIA_MODEL,
+                "model_used": _model(),
                 "image_analyzed": has_image,
             }
 
     return {
         "success": False,
         "analysis": _normalize_found_analysis(None),
-        "model_used": SAIA_MODEL,
+        "model_used": _model(),
         "image_analyzed": False,
-        "note": _failure_note(result.get("error")),
+        "note": _failure_note(result.get("error"), result.get("status")),
     }
 
 def analyze_lost_item_description(
@@ -425,7 +659,7 @@ Return ONLY a JSON object:
             return {
                 "success": True,
                 "analysis": analysis,
-                "model_used": SAIA_MODEL,
+                "model_used": _model(),
                 "image_analyzed": has_image,
             }
 
@@ -435,9 +669,9 @@ Return ONLY a JSON object:
             "extracted_keywords": _as_list([name, category]),
             "item_type": category or "unknown",
         }),
-        "model_used": SAIA_MODEL,
+        "model_used": _model(),
         "image_analyzed": False,
-        "note": _failure_note(result.get("error")),
+        "note": _failure_note(result.get("error"), result.get("status")),
     }
 
 # ==================== LIGHTWEIGHT MATCHING FALLBACK ====================
@@ -639,8 +873,11 @@ def calculate_match_score(
     ``key_differences`` and ``confidence``. If the model cannot be reached the
     keyword heuristic answers instead, so callers never see a flat 0.0.
     """
-    if not ai_available():
-        return _heuristic_match(found_item, lost_item)
+    if not _api_key():
+        fallback = _heuristic_match(found_item, lost_item)
+        fallback["note"] = _failure_note(None)
+        fallback["fallback_reason"] = "not_configured"
+        return fallback
 
     found_analysis = (found_item.get("ai_analysis") or {}).get("analysis") or {}
     lost_analysis = (lost_item.get("ai_analysis") or {}).get("analysis") or {}
@@ -691,13 +928,15 @@ Return ONLY a JSON object:
             return {
                 "success": True,
                 "match": _normalize_match(parsed, found_item, lost_item),
-                "model_used": SAIA_MODEL,
+                "model_used": _model(),
             }
 
     # API outage, bad model id or unparseable answer: keep the app useful with
-    # the deterministic heuristic instead of reporting a 0% score.
+    # the deterministic heuristic instead of reporting a 0% score. The reason is
+    # recorded so the API can explain it instead of guessing "not configured".
     fallback = _heuristic_match(found_item, lost_item)
-    fallback["note"] = _failure_note(result.get("error"))
+    fallback["note"] = _failure_note(result.get("error"), result.get("status"))
+    fallback["fallback_reason"] = "api_error"
     return fallback
 
 def _analysis_usable(item: Dict[str, Any]) -> bool:
@@ -748,14 +987,27 @@ def get_or_analyze_lost_item(lost_item: Dict[str, Any]) -> Dict[str, Any]:
 
 def __main__demo() -> None:  # pragma: no cover - manual smoke test
     """Print a quick summary so `python ai_analyzer.py` can verify config."""
-    print(f"SAIA model:  {SAIA_MODEL}")
-    print(f"SAIA url:    {SAIA_API_URL}")
-    print(f"API key set: {bool(SAIA_API_KEY)}")
+    status = ai_status()
+    model_note = "  (built-in default, set SAIA_MODEL)" if status["model_is_default"] else ""
+    url_note = "  (built-in default, set SAIA_API_URL)" if status["url_is_default"] else ""
+    print(f"SAIA model:  {status['model']}{model_note}")
+    print(f"SAIA url:    {status['url']}{url_note}")
+    if status["configured"]:
+        print(f"API key set: True (from {status['key_env']}, {status['key_length']} chars)")
+    else:
+        print(f"API key set: False (no key in {', '.join(_KEY_ENV_NAMES)})")
+
     score = score_match_heuristic(
         {"name": "Black leather wallet", "category": "Wallet/ID", "location": "Library", "description": "Bifold with red stitching"},
         {"name": "Leather wallet", "category": "Wallet/ID", "location": "Library", "description": "Black wallet, red stitching, no cash"},
     )
     print("Heuristic score:", json.dumps(score["match"], indent=2))
+
+    if status["configured"]:
+        probe = ai_status(probe=True)["probe"]
+        print("Live check:", "OK" if probe["ok"] else f"FAILED ({probe['error']})")
+        if probe.get("hint"):
+            print("Hint:", probe["hint"])
 
 
 if __name__ == "__main__":  # pragma: no cover

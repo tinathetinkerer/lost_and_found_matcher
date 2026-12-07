@@ -28,8 +28,8 @@ pip install -r requirements.txt
 2. Set up environment variables (optional):
 ```bash
 export SAIA_API_KEY="your-api-key-here"
-export SAIA_API_URL="https://api.saia.com/v1/chat/completions"  # Default
-export SAIA_MODEL="gpt-4o-mini"  # Default model
+export SAIA_API_URL="https://chat-ai.academiccloud.de/v1"  # Default base URL
+export SAIA_MODEL="deepseek-v4.1-flash-1017"  # Default model id (check your catalogue)
 export PORT=5000  # Default port
 ```
 
