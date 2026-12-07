@@ -1,11 +1,33 @@
-# Backend service configuration for Render
+# Lost and Found Matcher - Render Configuration
 services:
+  # Frontend - Static Site (TanStack Start)
   - type: web
     name: lost-and-found-matcher
+    env: static
+    region: ohio
+    plan: free
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    rootDir: .
+    indexFile: index.html
+    routes:
+      - path: /*
+        rewrite: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+        value: https://lost-and-found-matcher-api.onrender.com
+      - key: VITE_API_HOST
+        sync: false
+        value: https://lost-and-found-matcher-api.onrender.com
+
+  # Backend API - Python Flask (for AI features)
+  - type: web
+    name: lost-and-found-matcher-api
     env: python
     region: ohio
     plan: free
-    buildCommand: pip install -r backend/requirements.txt && npm install && npm run build
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: cd backend && python server.py
     envVars:
       - key: PORT
@@ -14,5 +36,4 @@ services:
         value: false
       - key: SAIA_API_KEY
         sync: false
-      - key: API_HOST
-        value: https://lost-and-found-matcher-5w36.onrender.com
+    healthCheckPath: /api/health
